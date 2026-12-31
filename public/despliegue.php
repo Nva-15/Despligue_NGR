@@ -150,37 +150,6 @@ ob_start();
     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
 
     <div class="grid gap-4 lg:grid-cols-5">
-        <div class="card lg:col-span-2">
-            <div class="card-header">
-                <h3 class="card-title"><i class="bi bi-shop text-vino-700"></i> Tiendas</h3>
-                <form method="get" class="flex items-center gap-2">
-                    <select name="marca" class="select w-auto py-1.5" onchange="this.form.submit()">
-                        <option value="">Todas las marcas</option>
-                        <?php foreach ($marcas as $m): ?>
-                            <option value="<?= $m['id'] ?>" <?= (string) $filtroMarca === (string) $m['id'] ? 'selected' : '' ?>><?= e($m['nombre']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </form>
-            </div>
-            <div class="flex items-center gap-3 border-b border-stone-100 px-4 py-2 text-sm">
-                <label class="flex items-center gap-2"><input type="checkbox" id="chkTodas" class="h-4 w-4 accent-vino-700"> Seleccionar todas</label>
-                <span class="text-stone-400">·</span>
-                <span class="text-stone-500"><span id="conteoSel">0</span> seleccionadas</span>
-            </div>
-            <div class="max-h-[28rem] space-y-1 overflow-auto p-3">
-                <?php if (!$tiendas): ?>
-                    <p class="p-4 text-sm text-stone-500">No hay tiendas.</p>
-                <?php endif; ?>
-                <?php foreach ($tiendas as $t): ?>
-                    <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-stone-50">
-                        <input type="checkbox" name="tiendas[]" value="<?= $t['id'] ?>" class="chk-tienda h-4 w-4 accent-vino-700" <?= $t['ip'] ? '' : 'disabled title="Sin IP"' ?>>
-                        <span class="font-medium text-stone-800"><?= e($t['nombre']) ?></span>
-                        <span class="ml-auto text-xs tabular-nums text-stone-500"><?= e($t['ip'] ?: 'sin IP') ?></span>
-                    </label>
-                <?php endforeach; ?>
-            </div>
-        </div>
-
         <div class="card lg:col-span-3">
             <div class="card-header"><h3 class="card-title"><i class="bi bi-rocket-takeoff text-vino-700"></i> Acción</h3></div>
             <div class="card-body space-y-4">
@@ -240,6 +209,35 @@ ob_start();
                 <div class="flex justify-end">
                     <button type="submit" class="btn-primary" id="btnEjecutar"><i class="bi bi-play-fill"></i> Ejecutar</button>
                 </div>
+            </div>
+        </div>
+
+        <div class="card lg:col-span-2">
+            <div class="card-header">
+                <h3 class="card-title"><i class="bi bi-shop text-vino-700"></i> Tiendas</h3>
+                <select class="select w-auto py-1.5" onchange="window.location = 'despliegue.php' + (this.value ? ('?marca=' + this.value) : '')">
+                    <option value="">Todas las marcas</option>
+                    <?php foreach ($marcas as $m): ?>
+                        <option value="<?= $m['id'] ?>" <?= (string) $filtroMarca === (string) $m['id'] ? 'selected' : '' ?>><?= e($m['nombre']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="flex items-center gap-3 border-b border-stone-100 px-4 py-2 text-sm">
+                <label class="flex items-center gap-2"><input type="checkbox" id="chkTodas" class="h-4 w-4 accent-vino-700"> Seleccionar todas</label>
+                <span class="text-stone-400">·</span>
+                <span class="text-stone-500"><span id="conteoSel">0</span> seleccionadas</span>
+            </div>
+            <div class="max-h-[22rem] space-y-1 overflow-auto p-3">
+                <?php if (!$tiendas): ?>
+                    <p class="p-4 text-sm text-stone-500">No hay tiendas.</p>
+                <?php endif; ?>
+                <?php foreach ($tiendas as $t): ?>
+                    <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-stone-50">
+                        <input type="checkbox" name="tiendas[]" value="<?= $t['id'] ?>" class="chk-tienda h-4 w-4 accent-vino-700" <?= $t['ip'] ? '' : 'disabled title="Sin IP"' ?>>
+                        <span class="font-medium text-stone-800"><?= e($t['nombre']) ?></span>
+                        <span class="ml-auto text-xs tabular-nums text-stone-500"><?= e($t['ip'] ?: 'sin IP') ?></span>
+                    </label>
+                <?php endforeach; ?>
             </div>
         </div>
     </div>
