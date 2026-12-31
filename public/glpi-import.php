@@ -8,8 +8,16 @@ $itemtype = trim($_GET['itemtype'] ?? 'Computer');
 $limite = min(30, max(1, (int) ($_GET['limite'] ?? 10)));
 $muestra = null;
 
-if (($_GET['accion'] ?? '') === 'muestra' && $itemtype !== '') {
+$exploracion = null;
+$accion = $_GET['accion'] ?? '';
+
+if ($accion === 'muestra' && $itemtype !== '') {
     $muestra = glpi_muestra($glpi, $itemtype, $limite);
+} elseif ($accion === 'explorar') {
+    $exploracion = glpi_explorar($glpi, [
+        'Entity', 'Location', 'Computer', 'NetworkEquipment', 'Phone',
+        'Peripheral', 'Printer', 'Monitor', 'Software', 'Ticket',
+    ]);
 }
 
 $sugeridos = ['Computer', 'Entity', 'Location', 'NetworkEquipment', 'Phone', 'Peripheral'];
@@ -55,10 +63,50 @@ ob_start();
                 <input id="limite" name="limite" type="number" min="1" max="30" value="<?= $limite ?>" class="input w-24">
             </div>
             <button type="submit" class="btn-primary"><i class="bi bi-cloud-download"></i> Traer muestra</button>
+            <a href="?accion=explorar" class="btn-secondary"><i class="bi bi-search"></i> Explorar tipos</a>
         </form>
-        <p class="field-help mt-2">Prueba con <code>Computer</code>, <code>Entity</code> o <code>Location</code>. Cuando veas los datos, dime qué columnas son la tienda, la IP y el correo para armar la importación.</p>
+        <p class="field-help mt-2">¿No sabes qué tipo trae tus tiendas? Dale <b>Explorar tipos</b> y te dice cuáles tienen datos. Cuando veas los datos, dime qué columnas son la tienda, la IP y el correo para armar la importación.</p>
     </div>
 </div>
+
+<?php if ($exploracion !== null): ?>
+    <?php if (!$exploracion['ok']): ?>
+        <div class="alert-danger mb-4"><i class="bi bi-exclamation-triangle"></i><span><?= e($exploracion['error']) ?></span></div>
+        <?php if ($pista = glpi_pista($exploracion['error'])): ?>
+            <div class="alert-warning"><i class="bi bi-lightbulb"></i><span><?= e($pista) ?></span></div>
+        <?php endif; ?>
+    <?php else: ?>
+        <div class="card mb-4 overflow-hidden">
+            <div class="card-header"><h3 class="card-title">Tipos con datos</h3></div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Tipo (itemtype)</th><th>¿Hay datos?</th><th></th></tr></thead>
+                    <tbody>
+                        <?php foreach ($exploracion['items'] as $it): ?>
+                            <tr>
+                                <td class="font-medium text-stone-900"><?= e($it['itemtype']) ?></td>
+                                <td>
+                                    <?php if ($it['estado'] === 'con datos'): ?>
+                                        <span class="badge-green">con datos</span>
+                                    <?php elseif ($it['estado'] === 'vacío'): ?>
+                                        <span class="badge-gray">vacío</span>
+                                    <?php else: ?>
+                                        <span class="badge-amber" title="<?= e($it['detalle']) ?>">no disponible</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-right">
+                                    <?php if ($it['estado'] === 'con datos'): ?>
+                                        <a href="?accion=muestra&itemtype=<?= e(rawurlencode($it['itemtype'])) ?>&limite=10" class="btn-secondary btn-sm">Ver muestra</a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
+<?php endif; ?>
 
 <?php if ($muestra !== null): ?>
     <?php if (!$muestra['ok']): ?>

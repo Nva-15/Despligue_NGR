@@ -300,6 +300,38 @@ function glpi_sesion_servicio(array $cfg): array
     return ['sesion' => $ini['session_token'], 'error' => null];
 }
 
+function glpi_explorar(array $cfg, array $itemtypes): array
+{
+    $s = glpi_sesion_servicio($cfg);
+
+    if (!$s['sesion']) {
+        return ['ok' => false, 'error' => $s['error'], 'items' => []];
+    }
+
+    $base = glpi_base($cfg['url']);
+    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
+    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 'all', 'is_recursive' => true]));
+
+    $items = [];
+
+    foreach ($itemtypes as $it) {
+        $r = glpi_http($base . '/' . rawurlencode($it) . '?range=0-0&is_recursive=true', $cab);
+
+        if ($r['codigo'] >= 400) {
+            $items[] = ['itemtype' => $it, 'estado' => 'error', 'detalle' => glpi_error_msg($r)];
+            continue;
+        }
+
+        $datos = is_string($r['cuerpo']) ? json_decode($r['cuerpo'], true) : null;
+        $tiene = is_array($datos) && count(array_filter($datos, 'is_array')) > 0;
+        $items[] = ['itemtype' => $it, 'estado' => $tiene ? 'con datos' : 'vacío', 'detalle' => ''];
+    }
+
+    glpi_peticion($base . '/killSession', $cab);
+
+    return ['ok' => true, 'error' => null, 'items' => $items];
+}
+
 function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
 {
     $s = glpi_sesion_servicio($cfg);
