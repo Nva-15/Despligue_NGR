@@ -310,7 +310,7 @@ function glpi_explorar(array $cfg, array $itemtypes): array
 
     $base = glpi_base($cfg['url']);
     $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 'all', 'is_recursive' => true]));
+    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
 
     $items = [];
 
@@ -342,7 +342,7 @@ function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
 
     $base = glpi_base($cfg['url']);
     $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 'all', 'is_recursive' => true]));
+    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
     $url = $base . '/' . rawurlencode($itemtype) . '?range=0-' . max(0, $limite - 1) . '&expand_dropdowns=true&is_recursive=true';
     $r = glpi_http($url, $cab);
     glpi_peticion($base . '/killSession', $cab);
