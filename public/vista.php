@@ -58,7 +58,7 @@ ob_start();
         <input type="hidden" name="pp" value="<?= e($pp) ?>">
         <div class="relative">
             <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i>
-            <input type="text" name="q" value="<?= e($filtros['q']) ?>" class="input pl-9!" placeholder="Buscar tienda, IP o sucursal">
+            <input type="text" id="vistaQ" name="q" value="<?= e($filtros['q']) ?>" class="input pl-9!" placeholder="Buscar tienda, IP o sucursal" autocomplete="off">
         </div>
     </form>
     <form method="get" class="flex items-center gap-2 text-sm text-stone-500">
@@ -300,6 +300,16 @@ ob_start();
         });
 
         <?php if ($verInicial): ?>abrir(<?= $verInicial ?>);<?php endif; ?>
+    })();
+
+    (function () {
+        var q = document.getElementById('vistaQ');
+        if (!q) return;
+        var t;
+        q.addEventListener('input', function () {
+            clearTimeout(t);
+            t = setTimeout(function () { q.form.submit(); }, 500);
+        });
     })();
 </script>
 <?php

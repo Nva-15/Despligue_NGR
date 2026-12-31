@@ -40,27 +40,26 @@ ob_start();
 
 <div class="card mb-4">
     <div class="card-body">
-        <form method="get" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <form method="get" id="filtrosForm" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div class="lg:col-span-2">
                 <div class="relative">
                     <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i>
-                    <input type="text" name="q" value="<?= e($filtros['q']) ?>" class="input pl-9!" placeholder="Buscar por nombre, IP, sucursal o SAP">
+                    <input type="text" id="filtroQ" name="q" value="<?= e($filtros['q']) ?>" class="input pl-9!" placeholder="Buscar por nombre, IP, sucursal o SAP" autocomplete="off">
                 </div>
             </div>
-            <select name="marca" class="select">
+            <select name="marca" class="select" onchange="this.form.submit()">
                 <option value="">Todas las marcas</option>
                 <?php foreach ($marcas as $m): ?>
                     <option value="<?= $m['id'] ?>" <?= (string) $filtros['marca'] === (string) $m['id'] ? 'selected' : '' ?>><?= e($m['nombre']) ?></option>
                 <?php endforeach; ?>
             </select>
             <div class="flex gap-2">
-                <select name="estado" class="select flex-1">
+                <select name="estado" class="select flex-1" onchange="this.form.submit()">
                     <option value="">Todos los estados</option>
                     <option value="activo" <?= $filtros['estado'] === 'activo' ? 'selected' : '' ?>>Activo</option>
                     <option value="inactivo" <?= $filtros['estado'] === 'inactivo' ? 'selected' : '' ?>>Inactivo</option>
                     <option value="mantenimiento" <?= $filtros['estado'] === 'mantenimiento' ? 'selected' : '' ?>>Mantenimiento</option>
                 </select>
-                <button type="submit" class="btn-primary"><i class="bi bi-funnel"></i></button>
                 <?php if ($filtros['q'] || $filtros['marca'] || $filtros['sistema'] || $filtros['estado']): ?>
                     <a href="tiendas.php" class="btn-secondary" title="Limpiar filtros"><i class="bi bi-x-lg"></i></a>
                 <?php endif; ?>
@@ -152,6 +151,22 @@ ob_start();
         </div>
     <?php endif; ?>
 </div>
+
+<script>
+    (function () {
+        var q = document.getElementById('filtroQ');
+        if (!q) return;
+        var form = document.getElementById('filtrosForm');
+        var t;
+        q.addEventListener('input', function () {
+            clearTimeout(t);
+            t = setTimeout(function () { form.submit(); }, 500);
+        });
+        q.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { clearTimeout(t); }
+        });
+    })();
+</script>
 <?php
 $contenido = ob_get_clean();
 require __DIR__ . '/../app/views/layout.php';
