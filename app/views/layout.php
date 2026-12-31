@@ -36,6 +36,9 @@ $activo = $activo ?? '';
                 <i class="menu-icono bi bi-grid"></i><span class="menu-texto">Vista por marcas</span>
             </a>
             <?php if (auth_puede_editar()): ?>
+                <a href="despliegue.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'despliegue' ? 'menu-activo' : '' ?>">
+                    <i class="menu-icono bi bi-rocket-takeoff"></i><span class="menu-texto">Despliegue</span>
+                </a>
                 <a href="importar.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'importar' ? 'menu-activo' : '' ?>">
                     <i class="menu-icono bi bi-upload"></i><span class="menu-texto">Importar</span>
                 </a>
