@@ -6,8 +6,26 @@ requerir_edicion();
 $marcas = marcas_todas($db, true);
 $filtroMarca = (int) ($_GET['marca'] ?? 0) ?: null;
 $tiendas = tiendas_listar($db, ['marca' => $filtroMarca], 1000, 0);
+$gdb = config_db_obtener($db, $config['cripto_clave']);
 $resultados = [];
 $error = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'db') {
+    if (!csrf_validar($_POST['csrf'] ?? null)) {
+        flash('La sesión expiró, intente nuevamente.', 'warning');
+    } else {
+        $motores = ['mysql', 'sqlsrv', 'pgsql', 'firebird'];
+        config_db_guardar($db, [
+            'db_motor' => in_array($_POST['db_motor'] ?? '', $motores, true) ? $_POST['db_motor'] : 'mysql',
+            'db_puerto' => trim($_POST['db_puerto'] ?? '') !== '' ? (string) (int) $_POST['db_puerto'] : null,
+            'db_nombre' => trim($_POST['db_nombre'] ?? '') !== '' ? trim($_POST['db_nombre']) : null,
+            'db_usuario' => trim($_POST['db_usuario'] ?? '') !== '' ? trim($_POST['db_usuario']) : null,
+            'db_clave' => trim($_POST['db_clave'] ?? '') !== '' ? trim($_POST['db_clave']) : null,
+        ], $config['cripto_clave']);
+        flash('Acceso a base de datos guardado.', 'success');
+    }
+    redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_validar($_POST['csrf'] ?? null)) {
@@ -15,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $ids = array_values(array_filter(array_map('intval', (array) ($_POST['tiendas'] ?? []))));
         $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql'], true) ? $_POST['accion'] : '';
-        $cuenta = ($_POST['cuenta'] ?? 'admin') === 'caja' ? 'caja' : 'admin';
+        $cuenta = in_array($_POST['cuenta'] ?? 'auto', ['auto', 'admin', 'caja'], true) ? $_POST['cuenta'] : 'auto';
         $usuarioSesion = auth_usuario();
 
         if (!$ids) {
@@ -62,14 +80,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     if ($accion === 'sql') {
                         $sql = trim($_POST['sql_texto']);
-                        $r = despliegue_sql($cred, (string) $t['ip'], $sql);
-                        $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'sql' => $r, 'salida' => $r['ok'] ? $r['mensaje'] : $r['mensaje']];
-                        despliegue_registrar($db, $usuarioSesion, $t, 'sql', null, $sql, $r['ok'], $r['ok'] ? $r['mensaje'] : $r['mensaje']);
+                        $efectiva = [
+                            'db_motor' => $cred['db_motor'] ?: $gdb['db_motor'],
+                            'db_host' => $cred['db_host'] ?: $t['ip'],
+                            'db_puerto' => $cred['db_puerto'] ?: $gdb['db_puerto'],
+                            'db_nombre' => $cred['db_nombre'] ?: $gdb['db_nombre'],
+                            'db_usuario' => $cred['db_usuario'] ?: $gdb['db_usuario'],
+                            'db_clave' => $cred['db_clave'] ?: $gdb['db_clave'],
+                        ];
+                        $r = despliegue_sql($efectiva, (string) $t['ip'], $sql);
+                        $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'sql' => $r, 'salida' => $r['mensaje']];
+                        despliegue_registrar($db, $usuarioSesion, $t, 'sql', null, $sql, $r['ok'], $r['mensaje']);
                         continue;
                     }
-
-                    $usuario = $cuenta === 'caja' ? ($cred['usuario_caja'] ?? '') : ($cred['usuario_admin'] ?? '');
-                    $pass = $cuenta === 'caja' ? ($cred['clave_caja'] ?? '') : ($cred['clave_admin'] ?? '');
 
                     if ($accion === 'copiar') {
                         $acc = ['tipo' => 'copiar', 'origen' => $origenTmp, 'destino' => trim($_POST['destino'])];
@@ -79,9 +102,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $detalle = 'Ejecutar script .' . $ext;
                     }
 
-                    $r = despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
-                    $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'salida' => $r['salida']];
-                    despliegue_registrar($db, $usuarioSesion, $t, $accion, $cuenta, $detalle, $r['ok'], $r['salida']);
+                    $intentos = $cuenta === 'auto' ? ['admin', 'caja'] : [$cuenta];
+                    $r = ['ok' => false, 'salida' => 'La tienda no tiene usuario/clave configurados.'];
+                    $cuentaUsada = null;
+
+                    foreach ($intentos as $cta) {
+                        $usuario = $cta === 'caja' ? ($cred['usuario_caja'] ?? '') : ($cred['usuario_admin'] ?? '');
+                        $pass = $cta === 'caja' ? ($cred['clave_caja'] ?? '') : ($cred['clave_admin'] ?? '');
+                        if (trim((string) $usuario) === '' || (string) $pass === '') {
+                            continue;
+                        }
+                        $cuentaUsada = $cta;
+                        $r = despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
+                        if ($r['ok']) {
+                            break;
+                        }
+                    }
+
+                    $etiquetaCuenta = $cuenta === 'auto' ? ('auto' . ($cuentaUsada ? '→' . $cuentaUsada : '')) : $cuenta;
+                    $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'salida' => ($cuentaUsada ? "[cuenta: $cuentaUsada]\n" : '') . $r['salida']];
+                    despliegue_registrar($db, $usuarioSesion, $t, $accion, $etiquetaCuenta, $detalle, $r['ok'], $r['salida']);
                 }
 
                 if ($origenTmp && is_file($origenTmp)) {
@@ -155,9 +195,10 @@ ob_start();
             <div class="card-body space-y-4">
                 <div>
                     <label class="label">Cuenta para conectarse (archivos y scripts)</label>
-                    <div class="flex gap-4">
-                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuenta" value="admin" class="accent-vino-700" checked> .\administrador</label>
-                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuenta" value="caja" class="accent-vino-700"> .\caja</label>
+                    <div class="flex flex-wrap gap-4">
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuenta" value="auto" class="accent-vino-700" checked> Automático (admin y si falla, caja)</label>
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuenta" value="admin" class="accent-vino-700"> Solo .\administrador</label>
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuenta" value="caja" class="accent-vino-700"> Solo .\caja</label>
                     </div>
                 </div>
 
@@ -200,9 +241,10 @@ ob_start();
                 </div>
 
                 <div data-panel="sql" class="hidden space-y-3">
+                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Usa el acceso de base de datos global (abajo). El host es la IP de cada tienda. Sirve para SELECT y también UPDATE/INSERT.</span></div>
                     <div>
-                        <label for="sql_texto" class="label">Consulta SQL (usa la base de datos configurada en cada tienda)</label>
-                        <textarea id="sql_texto" name="sql_texto" rows="5" class="textarea font-mono text-xs" placeholder="SELECT TOP 10 * FROM ventas"></textarea>
+                        <label for="sql_texto" class="label">Consulta o update SQL</label>
+                        <textarea id="sql_texto" name="sql_texto" rows="5" class="textarea font-mono text-xs" placeholder="SELECT * FROM ventas  /  UPDATE config SET valor='x' WHERE clave='y'"></textarea>
                     </div>
                 </div>
 
@@ -238,6 +280,44 @@ ob_start();
                         <span class="ml-auto text-xs tabular-nums text-stone-500"><?= e($t['ip'] ?: 'sin IP') ?></span>
                     </label>
                 <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+</form>
+
+<form method="post" class="card mt-4" id="formDbGlobal">
+    <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+    <input type="hidden" name="form" value="db">
+    <div class="card-header"><h3 class="card-title"><i class="bi bi-database-lock text-vino-700"></i> Acceso a base de datos (igual para todas las tiendas)</h3></div>
+    <div class="card-body">
+        <div class="alert-info mb-4"><i class="bi bi-info-circle"></i><span>Usuario y clave con los que el portal se conecta a la base de datos de los equipos para las consultas. El host es la IP de cada tienda. La clave se guarda cifrada; déjala en blanco para conservarla.</span></div>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+                <label for="db_motor" class="label">Motor</label>
+                <select id="db_motor" name="db_motor" class="select">
+                    <?php foreach (['mysql' => 'MySQL / MariaDB', 'sqlsrv' => 'SQL Server', 'pgsql' => 'PostgreSQL', 'firebird' => 'Firebird'] as $k => $v): ?>
+                        <option value="<?= $k ?>" <?= $gdb['db_motor'] === $k ? 'selected' : '' ?>><?= e($v) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <label for="db_puerto" class="label">Puerto</label>
+                <input id="db_puerto" name="db_puerto" type="number" class="input" value="<?= e((string) $gdb['db_puerto']) ?>" placeholder="3306">
+            </div>
+            <div>
+                <label for="db_nombre" class="label">Base de datos</label>
+                <input id="db_nombre" name="db_nombre" type="text" class="input" value="<?= e((string) $gdb['db_nombre']) ?>">
+            </div>
+            <div>
+                <label for="db_usuario" class="label">Usuario DB</label>
+                <input id="db_usuario" name="db_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['db_usuario']) ?>">
+            </div>
+            <div>
+                <label for="db_clave" class="label">Clave DB <?= $gdb['tiene_clave'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                <input id="db_clave" name="db_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_clave'] ? '••••••••' : '' ?>">
+            </div>
+            <div class="flex items-end">
+                <button type="submit" class="btn-secondary"><i class="bi bi-save"></i> Guardar acceso</button>
             </div>
         </div>
     </div>

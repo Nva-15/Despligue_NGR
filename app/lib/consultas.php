@@ -160,6 +160,32 @@ function config_guardar(PDO $db, string $clave, ?string $valor): void
         ->execute([$clave, $valor]);
 }
 
+function config_db_obtener(PDO $db, string $claveCripto): array
+{
+    $c = config_todo($db);
+
+    return [
+        'db_motor' => $c['deploy_db_motor'] ?? 'mysql',
+        'db_puerto' => $c['deploy_db_puerto'] ?? '',
+        'db_nombre' => $c['deploy_db_nombre'] ?? '',
+        'db_usuario' => $c['deploy_db_usuario'] ?? '',
+        'db_clave' => !empty($c['deploy_db_clave']) ? cripto_descifrar($c['deploy_db_clave'], $claveCripto) : null,
+        'tiene_clave' => !empty($c['deploy_db_clave']),
+    ];
+}
+
+function config_db_guardar(PDO $db, array $d, string $claveCripto): void
+{
+    config_guardar($db, 'deploy_db_motor', $d['db_motor'] ?? null);
+    config_guardar($db, 'deploy_db_puerto', $d['db_puerto'] ?? null);
+    config_guardar($db, 'deploy_db_nombre', $d['db_nombre'] ?? null);
+    config_guardar($db, 'deploy_db_usuario', $d['db_usuario'] ?? null);
+
+    if (array_key_exists('db_clave', $d) && $d['db_clave'] !== null) {
+        config_guardar($db, 'deploy_db_clave', cripto_cifrar((string) $d['db_clave'], $claveCripto));
+    }
+}
+
 function config_glpi(PDO $db): array
 {
     $c = config_todo($db);
