@@ -55,15 +55,6 @@ $activo = $activo ?? '';
                 <a href="glpi-test.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'glpi' ? 'menu-activo' : '' ?>">
                     <i class="menu-icono bi bi-shield-lock"></i><span class="menu-texto">Acceso GLPI</span>
                 </a>
-                <a href="glpi-import.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'glpi-import' ? 'menu-activo' : '' ?>">
-                    <i class="menu-icono bi bi-cloud-download"></i><span class="menu-texto">Datos desde GLPI</span>
-                </a>
-                <a href="glpi-marcas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'glpi-marcas' ? 'menu-activo' : '' ?>">
-                    <i class="menu-icono bi bi-tags-fill"></i><span class="menu-texto">Marcas desde GLPI</span>
-                </a>
-                <a href="glpi-tiendas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'glpi-tiendas' ? 'menu-activo' : '' ?>">
-                    <i class="menu-icono bi bi-shop"></i><span class="menu-texto">Tiendas desde GLPI</span>
-                </a>
             <?php endif; ?>
         </nav>
         <div class="menu-usuario flex items-center gap-3 border-t border-white/10 p-4">

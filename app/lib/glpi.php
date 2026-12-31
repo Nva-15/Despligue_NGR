@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-function glpi_http(string $url, array $cabeceras, string $metodo = 'GET', ?string $cuerpoEnvio = null): array
+function glpi_http(string $url, array $cabeceras): array
 {
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
@@ -11,11 +11,7 @@ function glpi_http(string $url, array $cabeceras, string $metodo = 'GET', ?strin
             CURLOPT_HTTPHEADER => $cabeceras,
             CURLOPT_TIMEOUT => 8,
             CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_CUSTOMREQUEST => $metodo,
         ]);
-        if ($cuerpoEnvio !== null) {
-            curl_setopt($ch, CURLOPT_POSTFIELDS, $cuerpoEnvio);
-        }
         $cuerpo = curl_exec($ch);
         $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = $cuerpo === false ? curl_error($ch) : null;
@@ -24,11 +20,9 @@ function glpi_http(string $url, array $cabeceras, string $metodo = 'GET', ?strin
         return ['codigo' => $codigo, 'cuerpo' => $cuerpo === false ? null : $cuerpo, 'error' => $error];
     }
 
-    $opciones = ['method' => $metodo, 'header' => implode("\r\n", $cabeceras), 'timeout' => 8, 'ignore_errors' => true];
-    if ($cuerpoEnvio !== null) {
-        $opciones['content'] = $cuerpoEnvio;
-    }
-    $contexto = stream_context_create(['http' => $opciones]);
+    $contexto = stream_context_create([
+        'http' => ['method' => 'GET', 'header' => implode("\r\n", $cabeceras), 'timeout' => 8, 'ignore_errors' => true],
+    ]);
     $cuerpo = @file_get_contents($url, false, $contexto);
     $codigo = 0;
 
@@ -275,233 +269,4 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
     $agregar('Permiso asignado', true, 'Se usa el perfil de mayor permiso: "' . $perfil . '" → ' . ($permisos === 'admin' ? 'edición total' : 'solo ver') . '.');
 
     return ['pasos' => $pasos, 'exito' => true];
-}
-
-function glpi_sesion_servicio(array $cfg): array
-{
-    if (empty($cfg['activo']) || empty($cfg['url'])) {
-        return ['sesion' => null, 'error' => 'GLPI inactivo o sin URL en config.php.'];
-    }
-
-    if (empty($cfg['user_token'])) {
-        return ['sesion' => null, 'error' => 'Falta user_token en config.php.'];
-    }
-
-    $base = glpi_base($cfg['url']);
-    $r = glpi_http($base . '/initSession', glpi_cabeceras($cfg, ['Authorization: user_token ' . $cfg['user_token']]));
-    $ini = ($r['cuerpo'] !== null && $r['codigo'] < 400) ? json_decode($r['cuerpo'], true) : null;
-
-    if (empty($ini['session_token'])) {
-        $msg = glpi_error_msg($r);
-
-        return ['sesion' => null, 'error' => $msg];
-    }
-
-    return ['sesion' => $ini['session_token'], 'error' => null];
-}
-
-function glpi_explorar(array $cfg, array $itemtypes): array
-{
-    $s = glpi_sesion_servicio($cfg);
-
-    if (!$s['sesion']) {
-        return ['ok' => false, 'error' => $s['error'], 'items' => []];
-    }
-
-    $base = glpi_base($cfg['url']);
-    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
-
-    $items = [];
-
-    foreach ($itemtypes as $it) {
-        $r = glpi_http($base . '/' . rawurlencode($it) . '?range=0-0&is_recursive=true', $cab);
-
-        if ($r['codigo'] >= 400) {
-            $items[] = ['itemtype' => $it, 'estado' => 'error', 'detalle' => glpi_error_msg($r)];
-            continue;
-        }
-
-        $datos = is_string($r['cuerpo']) ? json_decode($r['cuerpo'], true) : null;
-        $tiene = is_array($datos) && count(array_filter($datos, 'is_array')) > 0;
-        $items[] = ['itemtype' => $it, 'estado' => $tiene ? 'con datos' : 'vacío', 'detalle' => ''];
-    }
-
-    glpi_peticion($base . '/killSession', $cab);
-
-    return ['ok' => true, 'error' => null, 'items' => $items];
-}
-
-function glpi_usuarios_de_grupos(array $cfg, array $gruposIds): array
-{
-    $s = glpi_sesion_servicio($cfg);
-
-    if (!$s['sesion']) {
-        return ['ok' => false, 'error' => $s['error'], 'filas' => []];
-    }
-
-    $base = glpi_base($cfg['url']);
-    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
-
-    $leer = function (string $itemtype) use ($base, $cab): ?array {
-        $r = glpi_http($base . '/' . $itemtype . '?range=0-9999&is_recursive=true', $cab);
-
-        if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
-            return null;
-        }
-
-        $d = json_decode($r['cuerpo'], true);
-
-        return is_array($d) ? array_values(array_filter($d, 'is_array')) : [];
-    };
-
-    $grupos = $leer('Group');
-    $usuarios = $leer('User');
-    $correos = $leer('UserEmail');
-    $relacion = $leer('Group_User');
-    glpi_peticion($base . '/killSession', $cab);
-
-    if ($relacion === null || $usuarios === null) {
-        return ['ok' => false, 'error' => 'No se pudieron leer los usuarios o sus grupos en GLPI.', 'filas' => []];
-    }
-
-    $nombreGrupo = [];
-    foreach ($grupos ?: [] as $g) {
-        $nombreGrupo[(int) ($g['id'] ?? 0)] = trim((string) ($g['completename'] ?? $g['name'] ?? ''));
-    }
-
-    $datoUsuario = [];
-    foreach ($usuarios as $u) {
-        $id = (int) ($u['id'] ?? 0);
-        $nombre = trim(trim((string) ($u['realname'] ?? '')) . ' ' . trim((string) ($u['firstname'] ?? '')));
-        if ($nombre === '') {
-            $nombre = trim((string) ($u['name'] ?? ''));
-        }
-        $datoUsuario[$id] = ['nombre' => $nombre, 'login' => trim((string) ($u['name'] ?? '')), 'telefono' => trim((string) ($u['phone'] ?? ''))];
-    }
-
-    $correoUsuario = [];
-    foreach ($correos ?: [] as $c) {
-        $uid = (int) ($c['users_id'] ?? 0);
-        $mail = trim((string) ($c['email'] ?? ''));
-        if ($mail === '') {
-            continue;
-        }
-        if (!isset($correoUsuario[$uid]) || !empty($c['is_default'])) {
-            $correoUsuario[$uid] = $mail;
-        }
-    }
-
-    $filtro = array_flip(array_map('intval', $gruposIds));
-    $filas = [];
-    foreach ($relacion as $rel) {
-        $gid = (int) ($rel['groups_id'] ?? 0);
-        $uid = (int) ($rel['users_id'] ?? 0);
-
-        if ($gruposIds && !isset($filtro[$gid])) {
-            continue;
-        }
-        if (!isset($datoUsuario[$uid])) {
-            continue;
-        }
-
-        $filas[] = [
-            'usuario_id' => $uid,
-            'grupo_id' => $gid,
-            'usuario' => $datoUsuario[$uid]['nombre'],
-            'login' => $datoUsuario[$uid]['login'],
-            'grupo' => $nombreGrupo[$gid] ?? ('#' . $gid),
-            'correo' => $correoUsuario[$uid] ?? '',
-            'telefono' => $datoUsuario[$uid]['telefono'],
-        ];
-    }
-
-    usort($filas, fn ($a, $b) => strcasecmp($a['grupo'] . $a['usuario'], $b['grupo'] . $b['usuario']));
-
-    return ['ok' => true, 'error' => null, 'filas' => $filas];
-}
-
-function glpi_grupos(array $cfg): array
-{
-    $s = glpi_sesion_servicio($cfg);
-
-    if (!$s['sesion']) {
-        return ['ok' => false, 'error' => $s['error'], 'grupos' => []];
-    }
-
-    $base = glpi_base($cfg['url']);
-    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
-    $r = glpi_http($base . '/Group?range=0-499&is_recursive=true&expand_dropdowns=true', $cab);
-    glpi_peticion($base . '/killSession', $cab);
-
-    if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
-        return ['ok' => false, 'error' => glpi_error_msg($r), 'grupos' => []];
-    }
-
-    $datos = json_decode($r['cuerpo'], true);
-
-    if (!is_array($datos)) {
-        return ['ok' => false, 'error' => 'La respuesta de GLPI no es una lista válida.', 'grupos' => []];
-    }
-
-    $grupos = [];
-
-    foreach ($datos as $g) {
-        if (!is_array($g)) {
-            continue;
-        }
-
-        $nombre = trim((string) ($g['completename'] ?? $g['name'] ?? ''));
-
-        if ($nombre === '') {
-            continue;
-        }
-
-        $grupos[] = ['id' => (int) ($g['id'] ?? 0), 'nombre' => $nombre];
-    }
-
-    usort($grupos, fn ($a, $b) => strcasecmp($a['nombre'], $b['nombre']));
-
-    return ['ok' => true, 'error' => null, 'grupos' => $grupos];
-}
-
-function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
-{
-    $s = glpi_sesion_servicio($cfg);
-
-    if (!$s['sesion']) {
-        return ['ok' => false, 'error' => $s['error'], 'columnas' => [], 'filas' => []];
-    }
-
-    $base = glpi_base($cfg['url']);
-    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
-    $url = $base . '/' . rawurlencode($itemtype) . '?range=0-' . max(0, $limite - 1) . '&expand_dropdowns=true&is_recursive=true';
-    $r = glpi_http($url, $cab);
-    glpi_peticion($base . '/killSession', $cab);
-
-    if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
-        $msg = glpi_error_msg($r);
-
-        return ['ok' => false, 'error' => $msg, 'columnas' => [], 'filas' => []];
-    }
-
-    $datos = json_decode($r['cuerpo'], true);
-
-    if (!is_array($datos)) {
-        return ['ok' => false, 'error' => 'La respuesta de GLPI no es una lista válida.', 'columnas' => [], 'filas' => []];
-    }
-
-    $filas = array_values(array_filter($datos, 'is_array'));
-    $columnas = [];
-
-    foreach ($filas as $f) {
-        foreach (array_keys($f) as $k) {
-            $columnas[$k] = true;
-        }
-    }
-
-    return ['ok' => true, 'error' => null, 'columnas' => array_keys($columnas), 'filas' => $filas];
 }

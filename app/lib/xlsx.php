@@ -14,20 +14,72 @@ function xlsx_col_idx(string $letras): int
     return $n - 1;
 }
 
-function xlsx_leer(string $ruta, int $maxFilas = 100000): array
+function xlsx_zip_manual(string $bytes): ?array
 {
-    if (!class_exists('ZipArchive')) {
-        return ['ok' => false, 'error' => 'El servidor no tiene activa la extensión ZipArchive (zip), necesaria para leer Excel.', 'filas' => []];
+    $fin = strrpos($bytes, "PK\x05\x06");
+
+    if ($fin === false) {
+        return null;
     }
 
-    $zip = new ZipArchive();
+    $total = unpack('v', substr($bytes, $fin + 10, 2))[1];
+    $offset = unpack('V', substr($bytes, $fin + 16, 4))[1];
+    $entradas = [];
+    $o = $offset;
 
-    if ($zip->open($ruta) !== true) {
-        return ['ok' => false, 'error' => 'No se pudo abrir el archivo Excel.', 'filas' => []];
+    for ($i = 0; $i < $total; $i++) {
+        if (substr($bytes, $o, 4) !== "PK\x01\x02") {
+            break;
+        }
+
+        $metodo = unpack('v', substr($bytes, $o + 10, 2))[1];
+        $compSize = unpack('V', substr($bytes, $o + 20, 4))[1];
+        $nameLen = unpack('v', substr($bytes, $o + 28, 2))[1];
+        $extraLen = unpack('v', substr($bytes, $o + 30, 2))[1];
+        $commentLen = unpack('v', substr($bytes, $o + 32, 2))[1];
+        $localOff = unpack('V', substr($bytes, $o + 42, 4))[1];
+        $nombre = substr($bytes, $o + 46, $nameLen);
+
+        $lhNameLen = unpack('v', substr($bytes, $localOff + 26, 2))[1];
+        $lhExtraLen = unpack('v', substr($bytes, $localOff + 28, 2))[1];
+        $datos = substr($bytes, $localOff + 30 + $lhNameLen + $lhExtraLen, $compSize);
+        $contenido = $metodo === 8 ? @gzinflate($datos) : $datos;
+
+        if ($contenido !== false) {
+            $entradas[$nombre] = $contenido;
+        }
+
+        $o += 46 + $nameLen + $extraLen + $commentLen;
+    }
+
+    return $entradas;
+}
+
+function xlsx_leer(string $ruta, int $maxFilas = 100000): array
+{
+    $obtener = null;
+
+    if (class_exists('ZipArchive')) {
+        $zip = new ZipArchive();
+
+        if ($zip->open($ruta) !== true) {
+            return ['ok' => false, 'error' => 'No se pudo abrir el archivo Excel.', 'filas' => []];
+        }
+
+        $obtener = fn (string $n) => $zip->getFromName($n);
+    } else {
+        $bytes = @file_get_contents($ruta);
+        $entradas = $bytes !== false ? xlsx_zip_manual($bytes) : null;
+
+        if ($entradas === null) {
+            return ['ok' => false, 'error' => 'No se pudo abrir el archivo Excel.', 'filas' => []];
+        }
+
+        $obtener = fn (string $n) => $entradas[$n] ?? false;
     }
 
     $compartidas = [];
-    $ss = $zip->getFromName('xl/sharedStrings.xml');
+    $ss = $obtener('xl/sharedStrings.xml');
 
     if ($ss !== false) {
         $dom = new DOMDocument();
@@ -46,8 +98,8 @@ function xlsx_leer(string $ruta, int $maxFilas = 100000): array
     }
 
     $hojaRuta = 'xl/worksheets/sheet1.xml';
-    $wb = $zip->getFromName('xl/workbook.xml');
-    $rels = $zip->getFromName('xl/_rels/workbook.xml.rels');
+    $wb = $obtener('xl/workbook.xml');
+    $rels = $obtener('xl/_rels/workbook.xml.rels');
 
     if ($wb !== false && $rels !== false && preg_match('/<sheet[^>]*r:id="([^"]+)"/', $wb, $m1)) {
         $rid = preg_quote($m1[1], '/');
@@ -59,13 +111,15 @@ function xlsx_leer(string $ruta, int $maxFilas = 100000): array
         }
     }
 
-    $xml = $zip->getFromName($hojaRuta);
+    $xml = $obtener($hojaRuta);
 
     if ($xml === false) {
-        $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $xml = $obtener('xl/worksheets/sheet1.xml');
     }
 
-    $zip->close();
+    if (isset($zip)) {
+        $zip->close();
+    }
 
     if ($xml === false) {
         return ['ok' => false, 'error' => 'No se encontró la hoja de datos en el Excel.', 'filas' => []];
