@@ -57,13 +57,43 @@ function glpi_cabeceras(array $cfg, array $extra = []): array
     return array_merge($cab, $extra);
 }
 
+function glpi_base(string $url): string
+{
+    $url = rtrim(trim($url), '/');
+    $ruta = parse_url($url, PHP_URL_PATH);
+
+    if ($ruta === null || $ruta === '' || $ruta === false) {
+        $url .= '/apirest.php';
+    }
+
+    return $url;
+}
+
+function glpi_error_msg(array $r): string
+{
+    if (!empty($r['error'])) {
+        return $r['error'];
+    }
+
+    $cuerpo = $r['cuerpo'];
+    $json = is_string($cuerpo) ? json_decode($cuerpo, true) : null;
+
+    if (is_array($json)) {
+        $texto = implode(' · ', array_map(fn ($x) => is_scalar($x) ? (string) $x : json_encode($x, JSON_UNESCAPED_UNICODE), $json));
+
+        return 'HTTP ' . $r['codigo'] . '. ' . mb_substr($texto, 0, 220);
+    }
+
+    return 'HTTP ' . $r['codigo'] . '. ' . (is_string($cuerpo) ? mb_substr(trim(strip_tags($cuerpo)), 0, 200) : 'Sin respuesta.');
+}
+
 function glpi_login(array $cfg, PDO $db, string $usuario, string $clave): ?array
 {
     if (empty($cfg['activo']) || empty($cfg['url'])) {
         return null;
     }
 
-    $base = rtrim($cfg['url'], '/');
+    $base = glpi_base($cfg['url']);
 
     try {
         $inicio = glpi_peticion($base . '/initSession', glpi_cabeceras($cfg, [
@@ -126,7 +156,7 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
         return ['pasos' => $pasos, 'exito' => false];
     }
 
-    $base = rtrim($cfg['url'], '/');
+    $base = glpi_base($cfg['url']);
     $r = glpi_http($base . '/initSession', glpi_cabeceras($cfg, [
         'Authorization: Basic ' . base64_encode($usuario . ':' . $clave),
     ]));
@@ -135,7 +165,7 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
     $sesion = $inicio['session_token'] ?? null;
 
     if (!$sesion) {
-        $msg = $r['error'] ?: ('HTTP ' . $r['codigo'] . '. ' . (is_string($r['cuerpo']) ? mb_substr(strip_tags($r['cuerpo']), 0, 160) : 'Sin respuesta.'));
+        $msg = glpi_error_msg($r);
         $agregar('Inicio de sesión (initSession)', false, 'No se obtuvo session_token. ' . $msg);
 
         return ['pasos' => $pasos, 'exito' => false];
@@ -190,12 +220,12 @@ function glpi_sesion_servicio(array $cfg): array
         return ['sesion' => null, 'error' => 'Falta user_token en config.php.'];
     }
 
-    $base = rtrim($cfg['url'], '/');
+    $base = glpi_base($cfg['url']);
     $r = glpi_http($base . '/initSession', glpi_cabeceras($cfg, ['Authorization: user_token ' . $cfg['user_token']]));
     $ini = ($r['cuerpo'] !== null && $r['codigo'] < 400) ? json_decode($r['cuerpo'], true) : null;
 
     if (empty($ini['session_token'])) {
-        $msg = $r['error'] ?: ('HTTP ' . $r['codigo'] . '. ' . (is_string($r['cuerpo']) ? mb_substr(strip_tags($r['cuerpo']), 0, 160) : 'Sin respuesta.'));
+        $msg = glpi_error_msg($r);
 
         return ['sesion' => null, 'error' => $msg];
     }
@@ -211,14 +241,14 @@ function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
         return ['ok' => false, 'error' => $s['error'], 'columnas' => [], 'filas' => []];
     }
 
-    $base = rtrim($cfg['url'], '/');
+    $base = glpi_base($cfg['url']);
     $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
     $url = $base . '/' . rawurlencode($itemtype) . '?range=0-' . max(0, $limite - 1) . '&expand_dropdowns=true';
     $r = glpi_http($url, $cab);
     glpi_peticion($base . '/killSession', $cab);
 
     if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
-        $msg = $r['error'] ?: ('HTTP ' . $r['codigo'] . '. ' . (is_string($r['cuerpo']) ? mb_substr(strip_tags($r['cuerpo']), 0, 200) : 'Sin respuesta.'));
+        $msg = glpi_error_msg($r);
 
         return ['ok' => false, 'error' => $msg, 'columnas' => [], 'filas' => []];
     }
