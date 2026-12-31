@@ -332,6 +332,51 @@ function glpi_explorar(array $cfg, array $itemtypes): array
     return ['ok' => true, 'error' => null, 'items' => $items];
 }
 
+function glpi_grupos(array $cfg): array
+{
+    $s = glpi_sesion_servicio($cfg);
+
+    if (!$s['sesion']) {
+        return ['ok' => false, 'error' => $s['error'], 'grupos' => []];
+    }
+
+    $base = glpi_base($cfg['url']);
+    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
+    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
+    $r = glpi_http($base . '/Group?range=0-499&is_recursive=true&expand_dropdowns=true', $cab);
+    glpi_peticion($base . '/killSession', $cab);
+
+    if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
+        return ['ok' => false, 'error' => glpi_error_msg($r), 'grupos' => []];
+    }
+
+    $datos = json_decode($r['cuerpo'], true);
+
+    if (!is_array($datos)) {
+        return ['ok' => false, 'error' => 'La respuesta de GLPI no es una lista válida.', 'grupos' => []];
+    }
+
+    $grupos = [];
+
+    foreach ($datos as $g) {
+        if (!is_array($g)) {
+            continue;
+        }
+
+        $nombre = trim((string) ($g['completename'] ?? $g['name'] ?? ''));
+
+        if ($nombre === '') {
+            continue;
+        }
+
+        $grupos[] = ['id' => (int) ($g['id'] ?? 0), 'nombre' => $nombre];
+    }
+
+    usort($grupos, fn ($a, $b) => strcasecmp($a['nombre'], $b['nombre']));
+
+    return ['ok' => true, 'error' => null, 'grupos' => $grupos];
+}
+
 function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
 {
     $s = glpi_sesion_servicio($cfg);
