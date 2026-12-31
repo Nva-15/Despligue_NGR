@@ -1,4 +1,4 @@
-# Control NGR
+# Despliegues NGR
 
 Sistema de administración de tiendas (PHP 8 + MySQL). Inventario de tiendas con IP,
 sistema (Pixel / Symphony), marca, conexiones de internet (CID), estado y
@@ -9,11 +9,16 @@ mantenimiento. Login por sesión; más adelante, roles desde GLPI.
 
 ## Instalación (XAMPP)
 1. Copia el proyecto dentro de `htdocs/` (por ejemplo `htdocs/despligue_ngr/`).
-2. En phpMyAdmin importa `sql/schema.sql` (crea la base `despligue_ngr` con sus tablas y datos iniciales).
-3. Copia `app/config/config.example.php` a `app/config/config.php` y pon los datos de tu MySQL.
-4. Abre en el navegador `http://localhost/despligue_ngr/public/` y sigue la configuración inicial para crear el administrador.
+2. Copia `app/config/config.example.php` a `app/config/config.php` y pon los datos de tu MySQL.
+3. Abre `http://localhost/despligue_ngr/public/` y sigue la configuración inicial para crear el administrador.
+
+La base de datos (`despligue_ngr`) y las tablas **se crean solas** la primera vez,
+y los cambios de estructura posteriores se aplican automáticamente en la siguiente
+ejecución (ver `app/migraciones/`). No necesitas importar nada en phpMyAdmin;
+`sql/schema.sql` queda solo como volcado de referencia.
 
 > `app/config/config.php` no se sube al repositorio (datos de conexión locales).
+> El usuario de MySQL debe poder crear/alterar tablas (en XAMPP, `root` puede).
 
 ## Estructura
 | Carpeta | Contenido |

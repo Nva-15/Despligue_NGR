@@ -1,7 +1,10 @@
+-- Opcional: el sistema crea la base y las tablas solo al iniciar (migraciones).
+-- Este archivo es un volcado completo por si prefiere crearlo a mano en phpMyAdmin.
+
 CREATE DATABASE IF NOT EXISTS despligue_ngr CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE despligue_ngr;
 
-CREATE TABLE usuarios (
+CREATE TABLE IF NOT EXISTS usuarios (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     usuario VARCHAR(60) NOT NULL UNIQUE,
     nombre VARCHAR(120) NOT NULL,
@@ -11,7 +14,7 @@ CREATE TABLE usuarios (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
-CREATE TABLE marcas (
+CREATE TABLE IF NOT EXISTS marcas (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(80) NOT NULL UNIQUE,
     color VARCHAR(7) NOT NULL DEFAULT '#9B1437',
@@ -19,13 +22,26 @@ CREATE TABLE marcas (
     activo TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB;
 
-CREATE TABLE sistemas (
+CREATE TABLE IF NOT EXISTS sistemas (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(80) NOT NULL UNIQUE,
     activo TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB;
 
-CREATE TABLE tiendas (
+CREATE TABLE IF NOT EXISTS proveedores (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(80) NOT NULL UNIQUE,
+    activo TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS tipos_conexion (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(80) NOT NULL UNIQUE,
+    usa_chip TINYINT(1) NOT NULL DEFAULT 0,
+    activo TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS tiendas (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(120) NOT NULL,
     marca_id INT UNSIGNED NULL,
@@ -38,7 +54,6 @@ CREATE TABLE tiendas (
     ho VARCHAR(40) NULL,
     sucursal VARCHAR(80) NULL,
     serie_doc_manuales VARCHAR(80) NULL,
-    cid VARCHAR(80) NULL,
     correo VARCHAR(120) NULL,
     estado ENUM('activo', 'inactivo', 'mantenimiento') NOT NULL DEFAULT 'activo',
     mantenimiento_hasta DATE NULL,
@@ -49,26 +64,27 @@ CREATE TABLE tiendas (
     CONSTRAINT fk_tienda_sistema FOREIGN KEY (sistema_id) REFERENCES sistemas (id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE conexiones (
+CREATE TABLE IF NOT EXISTS conexiones (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     tienda_id INT UNSIGNED NOT NULL,
-    tipo ENUM('fibra', 'hfc', 'chip_4g', 'satelital') NOT NULL,
+    proveedor_id INT UNSIGNED NULL,
+    tipo_id INT UNSIGNED NULL,
     cid VARCHAR(80) NULL,
-    operador VARCHAR(80) NULL,
-    es_chip TINYINT(1) NOT NULL DEFAULT 0,
-    numero VARCHAR(40) NULL,
+    numero_chip VARCHAR(40) NULL,
     activo TINYINT(1) NOT NULL DEFAULT 1,
-    CONSTRAINT fk_conexion_tienda FOREIGN KEY (tienda_id) REFERENCES tiendas (id) ON DELETE CASCADE
+    CONSTRAINT fk_conexion_tienda FOREIGN KEY (tienda_id) REFERENCES tiendas (id) ON DELETE CASCADE,
+    CONSTRAINT fk_conexion_proveedor FOREIGN KEY (proveedor_id) REFERENCES proveedores (id) ON DELETE SET NULL,
+    CONSTRAINT fk_conexion_tipo FOREIGN KEY (tipo_id) REFERENCES tipos_conexion (id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE roles_glpi_map (
+CREATE TABLE IF NOT EXISTS roles_glpi_map (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     perfil_glpi VARCHAR(80) NOT NULL UNIQUE,
     permisos VARCHAR(255) NOT NULL DEFAULT 'ver',
     activo TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB;
 
-INSERT INTO marcas (nombre, color) VALUES
+INSERT IGNORE INTO marcas (nombre, color) VALUES
     ('Bembos', '#E2231A'),
     ('China Wok', '#C8102E'),
     ('Don Belisario', '#1B7A3D'),
@@ -76,9 +92,15 @@ INSERT INTO marcas (nombre, color) VALUES
     ('Dunkin', '#E11383'),
     ('Papa John''s', '#0C8A3F');
 
-INSERT INTO sistemas (nombre) VALUES ('Pixel'), ('Symphony');
+INSERT IGNORE INTO sistemas (nombre) VALUES ('Pixel'), ('Symphony');
 
-INSERT INTO roles_glpi_map (perfil_glpi, permisos) VALUES
+INSERT IGNORE INTO proveedores (nombre) VALUES
+    ('Claro'), ('Movistar'), ('Entel'), ('Bitel'), ('Fiberlux'), ('Starlink');
+
+INSERT IGNORE INTO tipos_conexion (nombre, usa_chip) VALUES
+    ('Fibra', 0), ('HFC', 0), ('Router 4G', 1), ('Satelital', 1);
+
+INSERT IGNORE INTO roles_glpi_map (perfil_glpi, permisos) VALUES
     ('Super-Admin', 'admin'),
     ('Admin', 'admin'),
     ('N2_Sop', 'ver'),

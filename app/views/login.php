@@ -3,7 +3,7 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Iniciar sesión · Control NGR</title>
+    <title>Iniciar sesión · Despliegues NGR</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#9B1437">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -19,8 +19,8 @@
         <div class="relative flex items-center gap-3">
             <img src="assets/logo-ngr.svg" alt="NGR" class="size-11">
             <div class="leading-tight">
-                <p class="text-lg font-semibold tracking-tight text-white">Control NGR</p>
-                <p class="text-xs text-stone-400">Gestión de tiendas</p>
+                <p class="text-lg font-semibold tracking-tight text-white">Despliegues NGR</p>
+                <p class="text-xs text-stone-400">Tiendas y despliegues</p>
             </div>
         </div>
         <div class="relative max-w-md">
@@ -41,7 +41,7 @@
                 </div>
             </div>
         </div>
-        <p class="relative text-xs text-stone-500">© <?= $anio ?> Control NGR</p>
+        <p class="relative text-xs text-stone-500">© <?= $anio ?> Despliegues NGR</p>
     </aside>
 
     <main class="relative flex items-center justify-center p-6 sm:p-12">
@@ -49,7 +49,7 @@
         <div class="w-full max-w-sm">
             <div class="mb-10 flex items-center gap-3 lg:hidden">
                 <img src="assets/logo-ngr.svg" alt="NGR" class="size-10">
-                <p class="text-lg font-semibold tracking-tight">Control NGR</p>
+                <p class="text-lg font-semibold tracking-tight">Despliegues NGR</p>
             </div>
 
             <h2 class="text-2xl font-semibold">Iniciar sesión</h2>

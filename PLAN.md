@@ -1,19 +1,26 @@
-# Plan — Control NGR
+# Plan — Despliegues NGR
 
 Sistema de administración de tiendas en **PHP 8 + MySQL**, sobre **XAMPP**.
 Login por **sesión** (sin tokens propios). Estilo e identidad **NGR** (logo, paleta
 vino/coral/oro, modo claro/oscuro).
 
+La base y las tablas se crean solas al iniciar (migraciones en `app/migraciones/`);
+los cambios de estructura futuros se aplican en la siguiente ejecución.
+
 ## Modelo de datos
 - **tiendas**: nombre, marca, sistema, ip, direccion, codigo_sap, serie_sunat,
-  cod_sunat, ho (N° Head Office de Pixel), sucursal, serie_doc_manuales, cid,
-  correo, estado (activo / inactivo / mantenimiento), mantenimiento_hasta,
+  cod_sunat, ho (N° Head Office de Pixel), sucursal, serie_doc_manuales, correo,
+  estado (activo / inactivo / mantenimiento), mantenimiento_hasta,
   observacion_mantenimiento.
 - **marcas**: nombre, color y logo. Precargadas: Bembos, China Wok, Don Belisario,
   Popeyes, Dunkin, Papa John's.
 - **sistemas**: catálogo extensible. Precargados: Pixel, Symphony.
-- **conexiones**: varias por tienda (fibra / HFC / chip 4G / satelital), con CID,
-  operador, si es chip y el número del chip.
+- **proveedores**: catálogo administrable. Precargados: Claro, Movistar, Entel,
+  Bitel, Fiberlux, Starlink.
+- **tipos_conexion**: catálogo extensible con marca "usa chip". Precargados: Fibra,
+  HFC (sin chip), Router 4G, Satelital (con chip).
+- **conexiones**: varias por tienda = proveedor + tipo + (CID si no usa chip, o
+  número de chip si usa chip).
 - **usuarios**: acceso local (arranque y respaldo).
 - **roles_glpi_map**: mapeo de perfiles de GLPI a permisos del sistema.
 
@@ -27,7 +34,9 @@ Más adelante el login usará los usuarios y perfiles de **GLPI**:
 - **F0 — Base (lista):** conexión a MySQL, login por sesión, layout con estilo NGR y logo.
 - **F1 — Tiendas (lista):** CRUD de tiendas, catálogos de marcas (con color y logo)
   y sistemas, listado con filtros (marca, estado) y buscador, inicio con indicadores.
-- **F2 — Conexiones (CID):** varias por tienda, con sub-formulario dinámico.
+- **F2 — Conexiones (lista):** catálogos de proveedores y tipos de conexión;
+  conexiones por tienda (proveedor + tipo + CID/número de chip); migraciones
+  automáticas; renombrado a Despliegues NGR.
 - **F3 — Estado y mantenimiento:** activo / inactivo / mantenimiento con fecha y
   observación; reactivación automática al vencer.
 - **F4 — Accesos y vistas:** login con GLPI y permisos por perfil; vista por marcas

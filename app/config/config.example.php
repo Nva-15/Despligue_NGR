@@ -10,7 +10,7 @@ return [
         'charset' => 'utf8mb4',
     ],
     'app' => [
-        'nombre' => 'Control NGR',
+        'nombre' => 'Despliegues NGR',
         'zona_horaria' => 'America/Lima',
     ],
     'glpi' => [

@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Configuración inicial · Control NGR</title>
+    <title>Configuración inicial · Despliegues NGR</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#9B1437">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -16,7 +16,7 @@
         <div class="mb-8 flex items-center justify-center gap-3">
             <img src="assets/logo-ngr.svg" alt="NGR" class="size-11">
             <div class="leading-tight">
-                <p class="text-lg font-semibold tracking-tight">Control NGR</p>
+                <p class="text-lg font-semibold tracking-tight">Despliegues NGR</p>
                 <p class="text-xs text-stone-500">Configuración inicial</p>
             </div>
         </div>

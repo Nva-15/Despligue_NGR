@@ -148,7 +148,7 @@ function tienda_guardar(PDO $db, array $d): int
     $campos = [
         'nombre', 'marca_id', 'sistema_id', 'ip', 'direccion', 'codigo_sap',
         'serie_sunat', 'cod_sunat', 'ho', 'sucursal', 'serie_doc_manuales',
-        'cid', 'correo', 'estado', 'mantenimiento_hasta', 'observacion_mantenimiento',
+        'correo', 'estado', 'mantenimiento_hasta', 'observacion_mantenimiento',
     ];
 
     if (!empty($d['id'])) {
@@ -171,4 +171,127 @@ function tienda_guardar(PDO $db, array $d): int
 function tienda_eliminar(PDO $db, int $id): void
 {
     $db->prepare('DELETE FROM tiendas WHERE id = ?')->execute([$id]);
+}
+
+function proveedores_todos(PDO $db, bool $soloActivos = false): array
+{
+    $sql = 'SELECT id, nombre, activo FROM proveedores';
+    if ($soloActivos) {
+        $sql .= ' WHERE activo = 1';
+    }
+
+    return $db->query($sql . ' ORDER BY nombre')->fetchAll();
+}
+
+function proveedor_obtener(PDO $db, int $id): ?array
+{
+    $stmt = $db->prepare('SELECT id, nombre, activo FROM proveedores WHERE id = ?');
+    $stmt->execute([$id]);
+
+    return $stmt->fetch() ?: null;
+}
+
+function proveedor_guardar(PDO $db, array $d): int
+{
+    if (!empty($d['id'])) {
+        $db->prepare('UPDATE proveedores SET nombre = ?, activo = ? WHERE id = ?')
+            ->execute([$d['nombre'], $d['activo'], $d['id']]);
+
+        return (int) $d['id'];
+    }
+
+    $db->prepare('INSERT INTO proveedores (nombre, activo) VALUES (?, ?)')
+        ->execute([$d['nombre'], $d['activo']]);
+
+    return (int) $db->lastInsertId();
+}
+
+function proveedor_eliminar(PDO $db, int $id): void
+{
+    $db->prepare('DELETE FROM proveedores WHERE id = ?')->execute([$id]);
+}
+
+function tipos_conexion_todos(PDO $db, bool $soloActivos = false): array
+{
+    $sql = 'SELECT id, nombre, usa_chip, activo FROM tipos_conexion';
+    if ($soloActivos) {
+        $sql .= ' WHERE activo = 1';
+    }
+
+    return $db->query($sql . ' ORDER BY nombre')->fetchAll();
+}
+
+function tipo_conexion_obtener(PDO $db, int $id): ?array
+{
+    $stmt = $db->prepare('SELECT id, nombre, usa_chip, activo FROM tipos_conexion WHERE id = ?');
+    $stmt->execute([$id]);
+
+    return $stmt->fetch() ?: null;
+}
+
+function tipo_conexion_guardar(PDO $db, array $d): int
+{
+    if (!empty($d['id'])) {
+        $db->prepare('UPDATE tipos_conexion SET nombre = ?, usa_chip = ?, activo = ? WHERE id = ?')
+            ->execute([$d['nombre'], $d['usa_chip'], $d['activo'], $d['id']]);
+
+        return (int) $d['id'];
+    }
+
+    $db->prepare('INSERT INTO tipos_conexion (nombre, usa_chip, activo) VALUES (?, ?, ?)')
+        ->execute([$d['nombre'], $d['usa_chip'], $d['activo']]);
+
+    return (int) $db->lastInsertId();
+}
+
+function tipo_conexion_eliminar(PDO $db, int $id): void
+{
+    $db->prepare('DELETE FROM tipos_conexion WHERE id = ?')->execute([$id]);
+}
+
+function conexiones_por_tienda(PDO $db, int $tiendaId): array
+{
+    $stmt = $db->prepare(
+        'SELECT c.*, p.nombre AS proveedor_nombre, tc.nombre AS tipo_nombre, tc.usa_chip
+         FROM conexiones c
+         LEFT JOIN proveedores p ON p.id = c.proveedor_id
+         LEFT JOIN tipos_conexion tc ON tc.id = c.tipo_id
+         WHERE c.tienda_id = ?
+         ORDER BY c.id'
+    );
+    $stmt->execute([$tiendaId]);
+
+    return $stmt->fetchAll();
+}
+
+function conexion_obtener(PDO $db, int $id): ?array
+{
+    $stmt = $db->prepare('SELECT * FROM conexiones WHERE id = ?');
+    $stmt->execute([$id]);
+
+    return $stmt->fetch() ?: null;
+}
+
+function conexion_guardar(PDO $db, array $d): int
+{
+    if (!empty($d['id'])) {
+        $db->prepare(
+            'UPDATE conexiones SET proveedor_id = ?, tipo_id = ?, cid = ?, numero_chip = ?, activo = ?
+             WHERE id = ?'
+        )->execute([$d['proveedor_id'], $d['tipo_id'], $d['cid'], $d['numero_chip'], $d['activo'], $d['id']]);
+
+        return (int) $d['id'];
+    }
+
+    $db->prepare(
+        'INSERT INTO conexiones (tienda_id, proveedor_id, tipo_id, cid, numero_chip, activo)
+         VALUES (?, ?, ?, ?, ?, ?)'
+    )->execute([$d['tienda_id'], $d['proveedor_id'], $d['tipo_id'], $d['cid'], $d['numero_chip'], $d['activo']]);
+
+    return (int) $db->lastInsertId();
+}
+
+function conexion_eliminar(PDO $db, int $id): void
+{
+    $db->prepare('DELETE FROM conexiones WHERE id = ?')->execute([$id]);
 }

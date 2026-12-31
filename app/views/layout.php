@@ -7,7 +7,7 @@ $activo = $activo ?? '';
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title><?= e($titulo) ?> · Control NGR</title>
+    <title><?= e($titulo) ?> · Despliegues NGR</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#9B1437">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -21,8 +21,8 @@ $activo = $activo ?? '';
         <div class="menu-cabecera flex h-16 items-center gap-3 border-b border-white/10 px-5">
             <img src="assets/logo-ngr.svg" alt="NGR" class="size-9">
             <div class="logo-texto leading-tight">
-                <p class="font-semibold tracking-tight text-white">Control NGR</p>
-                <p class="text-xs text-stone-400">Gestión de tiendas</p>
+                <p class="font-semibold tracking-tight text-white">Despliegues NGR</p>
+                <p class="text-xs text-stone-400">Tiendas y despliegues</p>
             </div>
         </div>
         <nav class="flex-1 space-y-1 p-3">
@@ -38,6 +38,12 @@ $activo = $activo ?? '';
             </a>
             <a href="sistemas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'sistemas' ? 'menu-activo' : '' ?>">
                 <i class="menu-icono bi bi-pc-display"></i><span class="menu-texto">Sistemas</span>
+            </a>
+            <a href="proveedores.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'proveedores' ? 'menu-activo' : '' ?>">
+                <i class="menu-icono bi bi-building"></i><span class="menu-texto">Proveedores</span>
+            </a>
+            <a href="tipos.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'tipos' ? 'menu-activo' : '' ?>">
+                <i class="menu-icono bi bi-ethernet"></i><span class="menu-texto">Tipos de conexión</span>
             </a>
         </nav>
         <div class="menu-usuario flex items-center gap-3 border-t border-white/10 p-4">

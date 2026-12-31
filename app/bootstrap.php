@@ -15,6 +15,7 @@ require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/helpers.php';
 require __DIR__ . '/lib/auth.php';
 require __DIR__ . '/lib/consultas.php';
+require __DIR__ . '/lib/migraciones.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -23,6 +24,16 @@ if (session_status() === PHP_SESSION_NONE) {
 try {
     $db = db_conectar($config['db']);
 } catch (PDOException $ex) {
-    http_response_code(500);
-    exit('No se pudo conectar a la base de datos. Revise app/config/config.php y que exista la base "despligue_ngr".');
+    try {
+        $servidor = db_conectar_servidor($config['db']);
+        $servidor->exec(
+            "CREATE DATABASE IF NOT EXISTS `{$config['db']['name']}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        );
+        $db = db_conectar($config['db']);
+    } catch (PDOException $ex2) {
+        http_response_code(500);
+        exit('No se pudo conectar a MySQL. Revise app/config/config.php (host, usuario y clave).');
+    }
 }
+
+migraciones_ejecutar($db, __DIR__ . '/migraciones');

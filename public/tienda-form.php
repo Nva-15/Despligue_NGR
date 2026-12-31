@@ -13,6 +13,9 @@ if ($id && !$tienda) {
 
 $marcas = marcas_todas($db, true);
 $sistemas = sistemas_todos($db, true);
+$proveedores = $id ? proveedores_todos($db, true) : [];
+$tipos = $id ? tipos_conexion_todos($db, true) : [];
+$conexiones = $id ? conexiones_por_tienda($db, $id) : [];
 $error = null;
 
 $valor = fn (string $campo) => e($_POST[$campo] ?? $tienda[$campo] ?? '');
@@ -143,10 +146,6 @@ ob_start();
                 <label for="serie_doc_manuales" class="label">Serie doc. manuales</label>
                 <input id="serie_doc_manuales" name="serie_doc_manuales" type="text" class="input" value="<?= $valor('serie_doc_manuales') ?>">
             </div>
-            <div>
-                <label for="cid" class="label">CID</label>
-                <input id="cid" name="cid" type="text" class="input" value="<?= $valor('cid') ?>">
-            </div>
         </div>
     </div>
 
@@ -178,6 +177,86 @@ ob_start();
     </div>
 </form>
 
+<div class="card mt-4">
+    <div class="card-header"><h3 class="card-title"><i class="bi bi-hdd-network text-vino-700"></i> Conexiones de internet</h3></div>
+    <?php if (!$id): ?>
+        <div class="card-body text-sm text-stone-500">Guarda la tienda para agregar sus conexiones.</div>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr><th>Proveedor</th><th>Tipo</th><th>CID / N° chip</th><th>Estado</th><th class="text-right">Acciones</th></tr>
+                </thead>
+                <tbody>
+                    <?php if (!$conexiones): ?>
+                        <tr><td colspan="5"><div class="empty-state py-8"><i class="bi bi-hdd-network text-2xl"></i><p>Sin conexiones todavía.</p></div></td></tr>
+                    <?php endif; ?>
+                    <?php foreach ($conexiones as $c): ?>
+                        <tr data-con='<?= e(json_encode(["id" => $c["id"], "proveedor_id" => $c["proveedor_id"], "tipo_id" => $c["tipo_id"], "cid" => $c["cid"], "numero_chip" => $c["numero_chip"], "activo" => $c["activo"]])) ?>'>
+                            <td class="font-medium text-stone-900"><?= e($c['proveedor_nombre'] ?? '—') ?></td>
+                            <td><?= e($c['tipo_nombre'] ?? '—') ?></td>
+                            <td class="tabular-nums text-stone-600">
+                                <?php if ((int) $c['usa_chip'] === 1): ?>
+                                    <span class="badge-blue"><i class="bi bi-sim"></i> <?= e($c['numero_chip'] ?: '—') ?></span>
+                                <?php else: ?>
+                                    <?= e($c['cid'] ?: '—') ?>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= (int) $c['activo'] === 1 ? '<span class="badge-green">Activa</span>' : '<span class="badge-gray">Inactiva</span>' ?></td>
+                            <td>
+                                <div class="flex items-center justify-end gap-1">
+                                    <button type="button" class="btn-icon accion-editar editar-con" title="Editar"><i class="bi bi-pencil-square"></i></button>
+                                    <form method="post" action="conexion-eliminar.php" onsubmit="return confirm('¿Eliminar esta conexión?');" class="inline">
+                                        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="id" value="<?= $c['id'] ?>">
+                                        <button type="submit" class="btn-icon accion-eliminar" title="Eliminar"><i class="bi bi-trash3"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="border-t border-stone-100 p-5">
+            <form method="post" action="conexion-guardar.php?tienda=<?= $id ?>" id="formCon" class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="con_id" id="con_id" value="">
+                <div>
+                    <label for="c_prov" class="label">Proveedor</label>
+                    <select id="c_prov" name="proveedor_id" class="select">
+                        <option value="">—</option>
+                        <?php foreach ($proveedores as $p): ?>
+                            <option value="<?= $p['id'] ?>"><?= e($p['nombre']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label for="c_tipo" class="label">Tipo</label>
+                    <select id="c_tipo" name="tipo_id" class="select">
+                        <option value="" data-chip="0">—</option>
+                        <?php foreach ($tipos as $t): ?>
+                            <option value="<?= $t['id'] ?>" data-chip="<?= (int) $t['usa_chip'] ?>"><?= e($t['nombre']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div id="c_cid">
+                    <label for="c_cid_input" class="label">CID</label>
+                    <input id="c_cid_input" name="cid" type="text" class="input">
+                </div>
+                <div id="c_chip" class="hidden">
+                    <label for="c_chip_input" class="label">N° de chip</label>
+                    <input id="c_chip_input" name="numero_chip" type="text" class="input">
+                </div>
+                <div class="flex gap-2 sm:col-span-2 lg:col-span-4">
+                    <button type="submit" class="btn-primary" id="btnCon"><i class="bi bi-plus-lg"></i> Agregar conexión</button>
+                    <button type="button" class="btn-secondary hidden" id="btnConCancelar">Cancelar edición</button>
+                </div>
+            </form>
+        </div>
+    <?php endif; ?>
+</div>
+
 <script>
     (function () {
         var estado = document.getElementById('estado');
@@ -189,6 +268,49 @@ ob_start();
             obs.classList.toggle('hidden', !mant);
         }
         estado.addEventListener('change', pintar);
+    })();
+
+    (function () {
+        var tipo = document.getElementById('c_tipo');
+        if (!tipo) return;
+        var cid = document.getElementById('c_cid');
+        var chip = document.getElementById('c_chip');
+        var form = document.getElementById('formCon');
+        var conId = document.getElementById('con_id');
+        var btn = document.getElementById('btnCon');
+        var cancelar = document.getElementById('btnConCancelar');
+
+        function alternar() {
+            var usa = tipo.options[tipo.selectedIndex].dataset.chip === '1';
+            chip.classList.toggle('hidden', !usa);
+            cid.classList.toggle('hidden', usa);
+        }
+        tipo.addEventListener('change', alternar);
+        alternar();
+
+        function reiniciar() {
+            form.reset();
+            conId.value = '';
+            btn.innerHTML = '<i class="bi bi-plus-lg"></i> Agregar conexión';
+            cancelar.classList.add('hidden');
+            alternar();
+        }
+        cancelar.addEventListener('click', reiniciar);
+
+        document.querySelectorAll('.editar-con').forEach(function (boton) {
+            boton.addEventListener('click', function () {
+                var d = JSON.parse(this.closest('tr').dataset.con);
+                conId.value = d.id;
+                document.getElementById('c_prov').value = d.proveedor_id || '';
+                tipo.value = d.tipo_id || '';
+                alternar();
+                document.getElementById('c_cid_input').value = d.cid || '';
+                document.getElementById('c_chip_input').value = d.numero_chip || '';
+                btn.innerHTML = '<i class="bi bi-check-lg"></i> Actualizar';
+                cancelar.classList.remove('hidden');
+                form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        });
     })();
 </script>
 <?php
