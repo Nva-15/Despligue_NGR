@@ -15,8 +15,8 @@ if ($accion === 'muestra' && $itemtype !== '') {
     $muestra = glpi_muestra($glpi, $itemtype, $limite);
 } elseif ($accion === 'explorar') {
     $exploracion = glpi_explorar($glpi, [
-        'Entity', 'Location', 'Computer', 'NetworkEquipment', 'Phone',
-        'Peripheral', 'Printer', 'Monitor', 'Software', 'Ticket',
+        'Entity', 'Location', 'Group', 'Computer', 'NetworkEquipment', 'Phone',
+        'Peripheral', 'Printer', 'Monitor', 'Software', 'Supplier', 'Contact', 'User', 'Ticket',
     ]);
 }
 
