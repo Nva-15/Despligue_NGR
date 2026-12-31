@@ -15,6 +15,7 @@ require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/helpers.php';
 require __DIR__ . '/lib/auth.php';
 require __DIR__ . '/lib/consultas.php';
+require __DIR__ . '/lib/xlsx.php';
 require __DIR__ . '/lib/glpi.php';
 require __DIR__ . '/lib/migraciones.php';
 
