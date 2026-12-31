@@ -134,10 +134,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $seleccion = (array) ($_POST['fila'] ?? []);
         $marcaFija = (int) ($_POST['marca_fija'] ?? 0) ?: null;
         $sinDuplicar = isset($_POST['sin_duplicar']);
+        $marcaCodigo = isset($_POST['marca_codigo']);
+        $prefijoMarca = ['BB' => 'Bembos', 'CW' => 'China Wok', 'DB' => 'Don Belisario', 'DD' => 'Dunkin', 'PJ' => "Papa John's", 'PP' => 'Popeyes'];
+        $colorMarca = ['Bembos' => '#D52B1E', 'China Wok' => '#C8102E', 'Don Belisario' => '#8B5E3C', 'Dunkin' => '#FF6E1B', "Papa John's" => '#2E7D32', 'Popeyes' => '#F58220'];
+
         $marcasMapa = [];
         foreach (marcas_todas($db) as $m) {
             $marcasMapa[$norm($m['nombre'])] = (int) $m['id'];
         }
+        $asegurarMarca = function (string $nombre) use ($db, &$marcasMapa, $norm, $colorMarca): int {
+            $k = $norm($nombre);
+            if (!isset($marcasMapa[$k])) {
+                $marcasMapa[$k] = marca_guardar($db, ['nombre' => $nombre, 'color' => $colorMarca[$nombre] ?? '#9B1437', 'logo' => '', 'activo' => 1]);
+            }
+
+            return $marcasMapa[$k];
+        };
         $sistemasMapa = [];
         foreach (sistemas_todos($db) as $s) {
             $sistemasMapa[$norm($s['nombre'])] = (int) $s['id'];
@@ -173,6 +185,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $marcaId = $marcasMapa[$k];
                 } else {
                     $avisos[] = "«$nombre»: la marca \"{$valor('marca')}\" no existe, quedó sin marca.";
+                }
+            }
+
+            if ($marcaCodigo) {
+                $pref = strtoupper(preg_replace('/[^A-Za-z].*$/', '', $nombre));
+                if (isset($prefijoMarca[$pref])) {
+                    $marcaId = $asegurarMarca($prefijoMarca[$pref]);
+                } elseif ($pref !== '') {
+                    $avisos[] = "«$nombre»: código \"$pref\" no reconocido, quedó sin marca por código.";
                 }
             }
 
@@ -294,7 +315,12 @@ ob_start();
                     </select>
                     <p class="field-help">Se aplica a las filas que no tengan marca en una columna.</p>
                 </div>
-                <div class="flex items-center">
+                <div class="space-y-2">
+                    <label class="flex items-center gap-2 text-sm text-stone-700">
+                        <input type="checkbox" name="marca_codigo" value="1" class="h-4 w-4 accent-vino-700" checked>
+                        Detectar la marca por el código de la tienda
+                    </label>
+                    <p class="field-help pl-6">BB→Bembos · CW→China Wok · DB→Don Belisario · DD→Dunkin · PJ→Papa John's · PP→Popeyes. Crea la marca si no existe.</p>
                     <label class="flex items-center gap-2 text-sm text-stone-700">
                         <input type="checkbox" name="sin_duplicar" value="1" class="h-4 w-4 accent-vino-700" checked>
                         No duplicar: saltar tiendas cuyo nombre ya existe
