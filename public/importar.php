@@ -136,7 +136,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $marcaFija = (int) ($_POST['marca_fija'] ?? 0) ?: null;
-        $sinDuplicar = isset($_POST['sin_duplicar']);
         $marcaCodigo = isset($_POST['marca_codigo']);
         $colorMarca = ['Bembos' => '#D52B1E', 'China Wok' => '#C8102E', 'Don Belisario' => '#8B5E3C', 'Dunkin' => '#FF6E1B', "Papa John's" => '#2E7D32', 'Popeyes' => '#F58220'];
 
@@ -166,9 +165,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         };
         $sisDetectar = isset($_POST['sis_detectar']);
         $obsCol = ($_POST['obs_col'] ?? '') !== '' ? (int) $_POST['obs_col'] : null;
-        $existentes = $sinDuplicar ? tiendas_nombres_normalizados($db) : [];
+        $modoExistente = ($_POST['existente'] ?? 'actualizar') === 'saltar' ? 'saltar' : 'actualizar';
+
+        $camposTienda = ['marca_id', 'sistema_id', 'ip', 'direccion', 'codigo_sap', 'serie_sunat', 'cod_sunat', 'ho', 'sucursal', 'serie_doc_manuales', 'correo', 'estado', 'mantenimiento_hasta', 'observacion_mantenimiento'];
+        $tiendasDB = [];
+        foreach ($db->query('SELECT id, nombre, ' . implode(', ', $camposTienda) . ' FROM tiendas')->fetchAll() as $t) {
+            $tiendasDB[mb_strtolower(trim((string) $t['nombre']))] = $t;
+        }
 
         $importadas = 0;
+        $actualizadas = 0;
         $omitidas = 0;
         $avisos = [];
         $vistosArchivo = [];
@@ -192,18 +198,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
 
-            if ($sinDuplicar && isset($existentes[$clave])) {
-                $omitidas++;
-                continue;
-            }
-
             $marcaId = $marcaFija;
             if ($valor('marca') !== '') {
                 $k = $norm($valor('marca'));
                 if (isset($marcasMapa[$k])) {
                     $marcaId = $marcasMapa[$k];
-                } else {
-                    $avisos[] = "«$nombre»: la marca \"{$valor('marca')}\" no existe, quedó sin marca.";
                 }
             }
 
@@ -222,22 +221,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $k = $norm($valor('sistema'));
                 if (isset($sistemasMapa[$k])) {
                     $sistemaId = $sistemasMapa[$k];
-                } else {
-                    $avisos[] = "«$nombre»: el sistema \"{$valor('sistema')}\" no existe, quedó sin sistema.";
                 }
             }
 
-            if ($sisDetectar) {
-                $obs = $obsCol !== null ? strtolower((string) ($reg[$obsCol] ?? '')) : '';
+            if ($sisDetectar && $obsCol !== null) {
+                $obs = strtolower((string) ($reg[$obsCol] ?? ''));
                 $sistemaId = $asegurarSistema(str_contains($obs, 'simphony') || str_contains($obs, 'symphony') ? 'Simphony' : 'Pixel');
             }
 
-            $estado = in_array($valor('estado'), ['activo', 'inactivo', 'mantenimiento'], true) ? $valor('estado') : 'activo';
-
-            tienda_guardar($db, [
-                'nombre' => $nombre,
-                'marca_id' => $marcaId,
-                'sistema_id' => $sistemaId,
+            $nuevos = [
                 'ip' => $valor('ip') ?: null,
                 'direccion' => $valor('direccion') ?: null,
                 'codigo_sap' => $valor('codigo_sap') ?: null,
@@ -247,17 +239,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'sucursal' => $valor('sucursal') ?: null,
                 'serie_doc_manuales' => $valor('serie_doc_manuales') ?: null,
                 'correo' => $valor('correo') ?: null,
-                'estado' => $estado,
-                'mantenimiento_hasta' => null,
-                'observacion_mantenimiento' => null,
-            ]);
+            ];
+            $estadoFile = in_array($valor('estado'), ['activo', 'inactivo', 'mantenimiento'], true) ? $valor('estado') : null;
             $vistosArchivo[$clave] = true;
-            $existentes[$clave] = true;
+            $actual = $tiendasDB[$clave] ?? null;
+
+            if ($actual) {
+                if ($modoExistente === 'saltar') {
+                    $omitidas++;
+                    continue;
+                }
+
+                $datos = ['id' => $actual['id'], 'nombre' => $nombre, 'marca_id' => $marcaId ?? ($actual['marca_id'] !== null ? (int) $actual['marca_id'] : null), 'sistema_id' => $sistemaId ?? ($actual['sistema_id'] !== null ? (int) $actual['sistema_id'] : null), 'estado' => $estadoFile ?? $actual['estado'], 'mantenimiento_hasta' => $actual['mantenimiento_hasta'], 'observacion_mantenimiento' => $actual['observacion_mantenimiento']];
+                foreach ($nuevos as $c => $v) {
+                    $datos[$c] = $v ?? ($actual[$c] ?? null);
+                }
+                tienda_guardar($db, $datos);
+                $actualizadas++;
+                continue;
+            }
+
+            tienda_guardar($db, ['nombre' => $nombre, 'marca_id' => $marcaId, 'sistema_id' => $sistemaId, 'estado' => $estadoFile ?? 'activo', 'mantenimiento_hasta' => null, 'observacion_mantenimiento' => null] + $nuevos);
             $importadas++;
         }
 
         unset($_SESSION['import_filas'], $_SESSION['import_nombre']);
-        $resultado = ['importadas' => $importadas, 'omitidas' => $omitidas, 'avisos' => $avisos];
+        $resultado = ['importadas' => $importadas, 'actualizadas' => $actualizadas, 'omitidas' => $omitidas, 'avisos' => $avisos];
     }
 }
 
@@ -324,7 +331,7 @@ ob_start();
 </div>
 
 <?php if ($resultado): ?>
-    <div class="alert-success mb-4"><i class="bi bi-check-circle"></i><span><b><?= $resultado['importadas'] ?></b> tienda(s) importada(s)<?= $resultado['omitidas'] ? ', ' . $resultado['omitidas'] . ' omitida(s)' : '' ?>.</span></div>
+    <div class="alert-success mb-4"><i class="bi bi-check-circle"></i><span><b><?= $resultado['importadas'] ?></b> nueva(s)<?= $resultado['actualizadas'] ? ', <b>' . $resultado['actualizadas'] . '</b> actualizada(s)' : '' ?><?= $resultado['omitidas'] ? ', ' . $resultado['omitidas'] . ' omitida(s)' : '' ?>.</span></div>
     <?php if ($resultado['avisos']): ?>
         <div class="card mb-4">
             <div class="card-header"><h3 class="card-title"><i class="bi bi-exclamation-triangle text-amber-600"></i> Avisos</h3></div>
@@ -382,10 +389,12 @@ ob_start();
                         Detectar la marca por el código de la tienda
                     </label>
                     <p class="field-help pl-6">BB→Bembos · CW→China Wok · DB→Don Belisario · DD→Dunkin · PJ→Papa John's · PP→Popeyes. Crea la marca si no existe.</p>
-                    <label class="flex items-center gap-2 text-sm text-stone-700">
-                        <input type="checkbox" name="sin_duplicar" value="1" class="h-4 w-4 accent-vino-700" checked>
-                        No duplicar: saltar tiendas cuyo nombre ya existe
-                    </label>
+                    <label class="label">Si la tienda ya existe</label>
+                    <select name="existente" class="input w-full">
+                        <option value="actualizar">Actualizar y completar sus datos</option>
+                        <option value="saltar">Saltarla (no tocar)</option>
+                    </select>
+                    <p class="field-help">«Actualizar» llena los datos nuevos (IP, dirección, SUNAT, sucursal…) sin borrar lo que ya tenía.</p>
                 </div>
                 <div class="sm:col-span-2 border-t border-stone-200 pt-4">
                     <label class="flex items-center gap-2 text-sm text-stone-700">
@@ -411,7 +420,7 @@ ob_start();
             <div class="card-header">
                 <h3 class="card-title">Vista previa · <?= $totalFilas ?> tienda(s) en total</h3>
             </div>
-            <div class="alert-info m-4"><i class="bi bi-info-circle"></i><span>Se importarán <b><?= $totalFilas ?></b> tiendas (solo filas con nombre, sin repetir)<?= $totalFilas > 20 ? '; abajo se muestran las primeras 20' : '' ?>. Las que ya existan se saltan si «No duplicar» está activo.</span></div>
+            <div class="alert-info m-4"><i class="bi bi-info-circle"></i><span><b><?= $totalFilas ?></b> tiendas (solo filas con nombre, sin repetir)<?= $totalFilas > 20 ? '; abajo se muestran las primeras 20' : '' ?>. Las que ya existan se completan o se saltan según la opción de arriba.</span></div>
             <div class="table-wrap max-h-[28rem] overflow-auto">
                 <table class="table">
                     <thead>
