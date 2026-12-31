@@ -36,6 +36,7 @@ echo json_encode([
         'serie_sunat' => $tienda['serie_sunat'],
         'cod_sunat' => $tienda['cod_sunat'],
         'serie_doc_manuales' => $tienda['serie_doc_manuales'],
+        'licencia_pixel' => $tienda['licencia_pixel'],
         'sucursal' => $tienda['sucursal'],
         'estado' => $tienda['estado'],
         'mantenimiento_hasta' => fecha_corta($tienda['mantenimiento_hasta']),

@@ -77,6 +77,7 @@ ob_start();
                     <th>Marca</th>
                     <th>Tienda</th>
                     <th>Sistema</th>
+                    <th>Licencia Pixel</th>
                     <th>IP</th>
                     <th>Estado</th>
                     <th class="text-right">Acciones</th>
@@ -85,7 +86,7 @@ ob_start();
             <tbody>
                 <?php if (!$tiendas): ?>
                     <tr>
-                        <td colspan="6">
+                        <td colspan="7">
                             <div class="empty-state">
                                 <i class="bi bi-shop text-3xl"></i>
                                 <p>No hay tiendas que coincidan.</p>
@@ -114,6 +115,7 @@ ob_start();
                             <?php endif; ?>
                         </td>
                         <td><?= e($t['sistema_nombre'] ?? '—') ?></td>
+                        <td class="text-stone-600"><?= e($t['licencia_pixel'] ?: '—') ?></td>
                         <td class="tabular-nums text-stone-600"><?= e($t['ip'] ?: '—') ?></td>
                         <td>
                             <span class="<?= $ei['clase'] ?>"><i class="bi <?= $ei['icono'] ?>"></i> <?= $ei['etiqueta'] ?></span>

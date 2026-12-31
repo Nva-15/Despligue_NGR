@@ -197,12 +197,12 @@ function tienda_guardar(PDO $db, array $d): int
     $campos = [
         'nombre', 'marca_id', 'sistema_id', 'ip', 'direccion', 'codigo_sap',
         'serie_sunat', 'cod_sunat', 'ho', 'sucursal', 'serie_doc_manuales',
-        'correo', 'estado', 'mantenimiento_hasta', 'observacion_mantenimiento',
+        'licencia_pixel', 'correo', 'estado', 'mantenimiento_hasta', 'observacion_mantenimiento',
     ];
 
     if (!empty($d['id'])) {
         $set = implode(', ', array_map(fn ($c) => "$c = ?", $campos));
-        $valores = array_map(fn ($c) => $d[$c], $campos);
+        $valores = array_map(fn ($c) => $d[$c] ?? null, $campos);
         $valores[] = $d['id'];
         $db->prepare("UPDATE tiendas SET $set WHERE id = ?")->execute($valores);
 
@@ -211,7 +211,7 @@ function tienda_guardar(PDO $db, array $d): int
 
     $marcas = implode(', ', $campos);
     $signos = implode(', ', array_fill(0, count($campos), '?'));
-    $valores = array_map(fn ($c) => $d[$c], $campos);
+    $valores = array_map(fn ($c) => $d[$c] ?? null, $campos);
     $db->prepare("INSERT INTO tiendas ($marcas) VALUES ($signos)")->execute($valores);
 
     return (int) $db->lastInsertId();

@@ -3,7 +3,7 @@
 require __DIR__ . '/../app/bootstrap.php';
 requerir_edicion();
 
-$columnas = ['nombre', 'marca', 'sistema', 'ip', 'direccion', 'codigo_sap', 'serie_sunat', 'cod_sunat', 'ho', 'sucursal', 'serie_doc_manuales', 'correo', 'estado'];
+$columnas = ['nombre', 'marca', 'sistema', 'ip', 'direccion', 'codigo_sap', 'serie_sunat', 'cod_sunat', 'ho', 'sucursal', 'serie_doc_manuales', 'licencia_pixel', 'correo', 'estado'];
 
 $prefijoMarca = ['BB' => 'Bembos', 'CW' => 'China Wok', 'DB' => 'Don Belisario', 'DD' => 'Dunkin', 'PJ' => "Papa John's", 'PP' => 'Popeyes'];
 
@@ -13,7 +13,7 @@ $etiquetas = [
     'nombre' => 'Nombre / Tienda', 'marca' => 'Marca', 'sistema' => 'Sistema', 'ip' => 'IP',
     'direccion' => 'Dirección', 'codigo_sap' => 'Código SAP', 'serie_sunat' => 'Serie SUNAT',
     'cod_sunat' => 'Cód. SUNAT', 'ho' => 'HO', 'sucursal' => 'Sucursal',
-    'serie_doc_manuales' => 'Serie doc. manuales', 'correo' => 'Correo', 'estado' => 'Estado',
+    'serie_doc_manuales' => 'Serie doc. manuales', 'licencia_pixel' => 'Licencia Pixel', 'correo' => 'Correo', 'estado' => 'Estado',
 ];
 
 $alias = [
@@ -28,6 +28,7 @@ $alias = [
     'ho' => 'ho',
     'sucursal' => 'sucursal',
     'seriedocmanuales' => 'serie_doc_manuales', 'seriemanual' => 'serie_doc_manuales', 'seriemanuales' => 'serie_doc_manuales',
+    'licenciapixel' => 'licencia_pixel', 'licencia' => 'licencia_pixel', 'licpixel' => 'licencia_pixel', 'licenciapos' => 'licencia_pixel',
     'correo' => 'correo', 'email' => 'correo', 'correoelectronico' => 'correo', 'mail' => 'correo',
     'estado' => 'estado', 'situacion' => 'estado',
 ];
@@ -40,7 +41,7 @@ if (($_GET['plantilla'] ?? '') === '1') {
     $salida = fopen('php://output', 'w');
     fwrite($salida, "\xEF\xBB\xBF");
     fputcsv($salida, $columnas);
-    fputcsv($salida, ['Bembos Ejemplo', 'Bembos', 'Pixel', '10.20.30.40', 'Av. Siempre Viva 123', 'SAP001', 'F001', '20', 'HO-12', 'F100', 'M001', 'tienda@ejemplo.com', 'activo']);
+    fputcsv($salida, ['Bembos Ejemplo', 'Bembos', 'Pixel', '10.20.30.40', 'Av. Siempre Viva 123', 'SAP001', 'F001', '20', 'HO-12', 'F100', 'M001', 'LIC-PIXEL-001', 'tienda@ejemplo.com', 'activo']);
     exit;
 }
 
@@ -238,6 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'ho' => $valor('ho') ?: null,
                 'sucursal' => $valor('sucursal') ?: null,
                 'serie_doc_manuales' => $valor('serie_doc_manuales') ?: null,
+                'licencia_pixel' => $valor('licencia_pixel') ?: null,
                 'correo' => $valor('correo') ?: null,
             ];
             $estadoFile = in_array($valor('estado'), ['activo', 'inactivo', 'mantenimiento'], true) ? $valor('estado') : null;

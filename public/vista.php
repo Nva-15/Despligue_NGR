@@ -181,7 +181,7 @@ ob_start();
         var etiquetas = {
             marca: 'Marca', sistema: 'Sistema', ip: 'IP', direccion: 'Dirección', correo: 'Correo',
             ho: 'N° HO (Pixel)', codigo_sap: 'Código SAP', serie_sunat: 'Serie SUNAT',
-            cod_sunat: 'Cód. SUNAT', serie_doc_manuales: 'Serie doc. manuales', sucursal: 'Sucursal'
+            cod_sunat: 'Cód. SUNAT', serie_doc_manuales: 'Serie doc. manuales', licencia_pixel: 'Licencia Pixel', sucursal: 'Sucursal'
         };
 
         function esVacio(v) { return !v || vacios.indexOf(String(v).trim().toUpperCase()) !== -1; }

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS tiendas (
     ho VARCHAR(40) NULL,
     sucursal VARCHAR(80) NULL,
     serie_doc_manuales VARCHAR(80) NULL,
+    licencia_pixel VARCHAR(120) NULL,
     correo VARCHAR(120) NULL,
     estado ENUM('activo', 'inactivo', 'mantenimiento') NOT NULL DEFAULT 'activo',
     mantenimiento_hasta DATE NULL,

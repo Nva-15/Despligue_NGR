@@ -40,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'ho' => $limpio('ho'),
             'sucursal' => $limpio('sucursal'),
             'serie_doc_manuales' => $limpio('serie_doc_manuales'),
+            'licencia_pixel' => $limpio('licencia_pixel'),
             'cid' => $limpio('cid'),
             'correo' => $limpio('correo'),
             'estado' => $estado,
@@ -145,6 +146,10 @@ ob_start();
             <div>
                 <label for="serie_doc_manuales" class="label">Serie doc. manuales</label>
                 <input id="serie_doc_manuales" name="serie_doc_manuales" type="text" class="input" value="<?= $valor('serie_doc_manuales') ?>">
+            </div>
+            <div>
+                <label for="licencia_pixel" class="label">Licencia Pixel</label>
+                <input id="licencia_pixel" name="licencia_pixel" type="text" class="input" value="<?= $valor('licencia_pixel') ?>">
             </div>
         </div>
     </div>
