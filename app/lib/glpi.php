@@ -87,6 +87,52 @@ function glpi_error_msg(array $r): string
     return 'HTTP ' . $r['codigo'] . '. ' . (is_string($cuerpo) ? mb_substr(trim(strip_tags($cuerpo)), 0, 200) : 'Sin respuesta.');
 }
 
+function glpi_perfiles(array $datos): array
+{
+    $nombres = [];
+
+    if (!empty($datos['glpiprofiles']) && is_array($datos['glpiprofiles'])) {
+        foreach ($datos['glpiprofiles'] as $perfil) {
+            if (!empty($perfil['name'])) {
+                $nombres[] = $perfil['name'];
+            }
+        }
+    }
+
+    if (!$nombres && !empty($datos['glpiactiveprofile']['name'])) {
+        $nombres[] = $datos['glpiactiveprofile']['name'];
+    }
+
+    return array_values(array_unique($nombres));
+}
+
+function glpi_mejor_perfil(PDO $db, array $nombres): array
+{
+    if (!$nombres) {
+        return [null, null];
+    }
+
+    $marcas = implode(',', array_fill(0, count($nombres), '?'));
+    $stmt = $db->prepare("SELECT perfil_glpi, permisos FROM roles_glpi_map WHERE activo = 1 AND perfil_glpi IN ($marcas)");
+    $stmt->execute($nombres);
+
+    $rango = ['ninguno' => 0, 'ver' => 1, 'admin' => 2];
+    $mejor = null;
+    $mejorPermiso = null;
+    $mejorRango = -1;
+
+    foreach ($stmt->fetchAll() as $fila) {
+        $rg = $rango[$fila['permisos']] ?? 0;
+        if ($rg > $mejorRango) {
+            $mejorRango = $rg;
+            $mejor = $fila['perfil_glpi'];
+            $mejorPermiso = $fila['permisos'];
+        }
+    }
+
+    return [$mejor, $mejorPermiso];
+}
+
 function glpi_login(array $cfg, PDO $db, string $usuario, string $clave): ?array
 {
     if (empty($cfg['activo']) || empty($cfg['url'])) {
@@ -112,20 +158,14 @@ function glpi_login(array $cfg, PDO $db, string $usuario, string $clave): ?array
 
         $datos = $full['session'] ?? [];
         $nombre = $datos['glpifriendlyname'] ?? $datos['glpiname'] ?? $usuario;
-        $perfil = $datos['glpiactiveprofile']['name'] ?? null;
+        $nombres = glpi_perfiles($datos);
     } catch (\Throwable $ex) {
         return null;
     }
 
-    if (!$perfil) {
-        return null;
-    }
+    [$perfil, $permisos] = glpi_mejor_perfil($db, $nombres);
 
-    $stmt = $db->prepare('SELECT permisos FROM roles_glpi_map WHERE perfil_glpi = ? AND activo = 1');
-    $stmt->execute([$perfil]);
-    $permisos = $stmt->fetchColumn();
-
-    if ($permisos === false || $permisos === 'ninguno') {
+    if ($permisos === null || $permisos === 'ninguno') {
         return null;
     }
 
@@ -179,33 +219,31 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
 
     $datos = $full['session'] ?? [];
     $nombre = $datos['glpifriendlyname'] ?? $datos['glpiname'] ?? $usuario;
-    $perfil = $datos['glpiactiveprofile']['name'] ?? null;
+    $nombres = glpi_perfiles($datos);
 
-    if (!$perfil) {
-        $agregar('Perfil (getFullSession)', false, 'No se pudo leer el perfil activo del usuario.');
+    if (!$nombres) {
+        $agregar('Perfiles (getFullSession)', false, 'No se pudieron leer los perfiles del usuario.');
 
         return ['pasos' => $pasos, 'exito' => false];
     }
 
-    $agregar('Perfil (getFullSession)', true, 'Usuario "' . $nombre . '", perfil activo "' . $perfil . '".');
+    $agregar('Perfiles (getFullSession)', true, 'Usuario "' . $nombre . '". Perfiles: ' . implode(', ', $nombres) . '.');
 
-    $stmt = $db->prepare('SELECT permisos FROM roles_glpi_map WHERE perfil_glpi = ? AND activo = 1');
-    $stmt->execute([$perfil]);
-    $permisos = $stmt->fetchColumn();
+    [$perfil, $permisos] = glpi_mejor_perfil($db, $nombres);
 
-    if ($permisos === false) {
-        $agregar('Permiso asignado', false, 'El perfil "' . $perfil . '" no está en la tabla roles_glpi_map. Agrégalo para permitir el acceso.');
+    if ($permisos === null) {
+        $agregar('Permiso asignado', false, 'Ninguno de tus perfiles (' . implode(', ', $nombres) . ') está en roles_glpi_map. Agrégalos para permitir el acceso.');
 
         return ['pasos' => $pasos, 'exito' => false];
     }
 
     if ($permisos === 'ninguno') {
-        $agregar('Permiso asignado', false, 'El perfil "' . $perfil . '" está mapeado a "sin acceso".');
+        $agregar('Permiso asignado', false, 'Tus perfiles solo mapean a "sin acceso".');
 
         return ['pasos' => $pasos, 'exito' => false];
     }
 
-    $agregar('Permiso asignado', true, 'El perfil "' . $perfil . '" entra como "' . ($permisos === 'admin' ? 'edición total' : 'solo ver') . '".');
+    $agregar('Permiso asignado', true, 'Se usa el perfil de mayor permiso: "' . $perfil . '" → ' . ($permisos === 'admin' ? 'edición total' : 'solo ver') . '.');
 
     return ['pasos' => $pasos, 'exito' => true];
 }
