@@ -132,6 +132,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $seleccion = (array) ($_POST['fila'] ?? []);
+        $marcaFija = (int) ($_POST['marca_fija'] ?? 0) ?: null;
+        $sinDuplicar = isset($_POST['sin_duplicar']);
         $marcasMapa = [];
         foreach (marcas_todas($db) as $m) {
             $marcasMapa[$norm($m['nombre'])] = (int) $m['id'];
@@ -140,6 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (sistemas_todos($db) as $s) {
             $sistemasMapa[$norm($s['nombre'])] = (int) $s['id'];
         }
+        $existentes = $sinDuplicar ? tiendas_nombres_normalizados($db) : [];
 
         $importadas = 0;
         $omitidas = 0;
@@ -158,7 +161,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
 
-            $marcaId = null;
+            if ($sinDuplicar && isset($existentes[mb_strtolower($nombre)])) {
+                $omitidas++;
+                continue;
+            }
+
+            $marcaId = $marcaFija;
             if ($valor('marca') !== '') {
                 $k = $norm($valor('marca'));
                 if (isset($marcasMapa[$k])) {
@@ -197,6 +205,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'mantenimiento_hasta' => null,
                 'observacion_mantenimiento' => null,
             ]);
+            $existentes[mb_strtolower($nombre)] = true;
             $importadas++;
         }
 
@@ -216,7 +225,7 @@ if ($resultado === null && ($_GET['paso'] ?? '') === 'mapa' && !empty($_SESSION[
         }
     }
     $paso = 'mapa';
-    $datos = ['cabecera' => $cabecera, 'filas' => $filas, 'sugerencia' => $sugerencia, 'nombre' => $_SESSION['import_nombre'] ?? 'archivo'];
+    $datos = ['cabecera' => $cabecera, 'filas' => $filas, 'sugerencia' => $sugerencia, 'nombre' => $_SESSION['import_nombre'] ?? 'archivo', 'marcas' => marcas_todas($db)];
 }
 
 $titulo = 'Importar tiendas';
@@ -269,6 +278,28 @@ ob_start();
                         </select>
                     </div>
                 <?php endforeach; ?>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><h3 class="card-title"><i class="bi bi-sliders text-vino-700"></i> Opciones</h3></div>
+            <div class="card-body grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="label">Marca para todas (si el archivo no tiene columna de marca)</label>
+                    <select name="marca_fija" class="input w-full">
+                        <option value="">— usar la columna / sin marca —</option>
+                        <?php foreach ($datos['marcas'] as $m): ?>
+                            <option value="<?= $m['id'] ?>"><?= e($m['nombre']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="field-help">Se aplica a las filas que no tengan marca en una columna.</p>
+                </div>
+                <div class="flex items-center">
+                    <label class="flex items-center gap-2 text-sm text-stone-700">
+                        <input type="checkbox" name="sin_duplicar" value="1" class="h-4 w-4 accent-vino-700" checked>
+                        No duplicar: saltar tiendas cuyo nombre ya existe
+                    </label>
+                </div>
             </div>
         </div>
 
