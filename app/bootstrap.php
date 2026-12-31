@@ -40,3 +40,5 @@ try {
 migraciones_ejecutar($db, __DIR__ . '/migraciones');
 
 tiendas_reactivar_vencidas($db);
+
+$config['glpi'] = array_merge($config['glpi'] ?? [], config_glpi($db));

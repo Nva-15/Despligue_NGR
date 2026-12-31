@@ -143,6 +143,40 @@ function tienda_obtener(PDO $db, int $id): ?array
     return $stmt->fetch() ?: null;
 }
 
+function config_todo(PDO $db): array
+{
+    $datos = [];
+
+    foreach ($db->query('SELECT clave, valor FROM configuracion')->fetchAll() as $fila) {
+        $datos[$fila['clave']] = $fila['valor'];
+    }
+
+    return $datos;
+}
+
+function config_guardar(PDO $db, string $clave, ?string $valor): void
+{
+    $db->prepare('INSERT INTO configuracion (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)')
+        ->execute([$clave, $valor]);
+}
+
+function config_glpi(PDO $db): array
+{
+    $c = config_todo($db);
+    $glpi = [];
+
+    if (array_key_exists('glpi_activo', $c)) {
+        $glpi['activo'] = $c['glpi_activo'] === '1';
+    }
+    foreach (['glpi_url' => 'url', 'glpi_app_token' => 'app_token', 'glpi_user_token' => 'user_token'] as $clave => $campo) {
+        if (isset($c[$clave]) && $c[$clave] !== '') {
+            $glpi[$campo] = $c[$clave];
+        }
+    }
+
+    return $glpi;
+}
+
 function tienda_con_nombres(PDO $db, int $id): ?array
 {
     $stmt = $db->prepare(

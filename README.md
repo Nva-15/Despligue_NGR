@@ -43,20 +43,19 @@ npm run build
 
 ## Acceso con GLPI (opcional)
 El login funciona con el usuario local (admin). Para además permitir el ingreso
-con las cuentas de GLPI, en `app/config/config.php` completa la sección `glpi`:
+con las cuentas de GLPI, entra como admin al menú **Acceso GLPI** y completa ahí
+la URL (`https://TU-GLPI/apirest.php`), el App-Token y, si lo usarás para traer
+data, el User-Token. **Todo se guarda en la base de datos**, no en el código ni
+en el repositorio, y los tokens nunca se muestran de vuelta.
 
-```php
-'glpi' => [
-    'activo'    => true,
-    'url'       => 'https://TU-GLPI/apirest.php',
-    'app_token' => 'EL_APP_TOKEN',
-],
-```
+Al iniciar sesión se valida primero contra GLPI (usuario y contraseña de GLPI) y,
+si no, contra el usuario local. El perfil de GLPI define el permiso según la tabla
+`roles_glpi_map`: Super-Admin y Admin editan; N1_Help y N2_Sop solo ven; Basico
+queda sin acceso.
 
-Con eso, al iniciar sesión se valida primero contra GLPI (usuario y contraseña de
-GLPI) y, si no, contra el usuario local. El perfil de GLPI define el permiso según
-la tabla `roles_glpi_map`: Super-Admin y Admin editan; N1_Help y N2_Sop solo ven;
-Basico queda sin acceso. No se guarda ningún token en el repositorio.
+Para **traer data de GLPI** (tiendas, IP, correos) usa el menú **Datos desde
+GLPI**: con el User-Token trae una muestra para ver qué campos expone tu GLPI y
+así mapear la importación.
 
 ## Roles
 - **Edición** (admin / Super-Admin / Admin): todo el sistema.

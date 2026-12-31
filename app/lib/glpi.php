@@ -46,28 +46,36 @@ function glpi_peticion(string $url, array $cabeceras): ?array
     return is_array($datos) ? $datos : null;
 }
 
+function glpi_cabeceras(array $cfg, array $extra = []): array
+{
+    $cab = ['Content-Type: application/json'];
+
+    if (!empty($cfg['app_token'])) {
+        $cab[] = 'App-Token: ' . $cfg['app_token'];
+    }
+
+    return array_merge($cab, $extra);
+}
+
 function glpi_login(array $cfg, PDO $db, string $usuario, string $clave): ?array
 {
-    if (empty($cfg['activo']) || empty($cfg['url']) || empty($cfg['app_token'])) {
+    if (empty($cfg['activo']) || empty($cfg['url'])) {
         return null;
     }
 
     $base = rtrim($cfg['url'], '/');
-    $appToken = $cfg['app_token'];
 
     try {
-        $inicio = glpi_peticion($base . '/initSession', [
-            'Content-Type: application/json',
-            'App-Token: ' . $appToken,
+        $inicio = glpi_peticion($base . '/initSession', glpi_cabeceras($cfg, [
             'Authorization: Basic ' . base64_encode($usuario . ':' . $clave),
-        ]);
+        ]));
 
         if (!$inicio || empty($inicio['session_token'])) {
             return null;
         }
 
         $sesion = $inicio['session_token'];
-        $cabeceras = ['Content-Type: application/json', 'App-Token: ' . $appToken, 'Session-Token: ' . $sesion];
+        $cabeceras = glpi_cabeceras($cfg, ['Session-Token: ' . $sesion]);
 
         $full = glpi_peticion($base . '/getFullSession', $cabeceras);
         glpi_peticion($base . '/killSession', $cabeceras);
@@ -109,21 +117,19 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
 
     $urlOk = !empty($cfg['url']);
     $tokenOk = !empty($cfg['app_token']);
-    $agregar('Configuración', !empty($cfg['activo']) && $urlOk && $tokenOk,
-        'GLPI ' . (empty($cfg['activo']) ? 'inactivo' : 'activo') . ', URL ' . ($urlOk ? 'definida' : 'falta') . ', App-Token ' . ($tokenOk ? 'definido' : 'falta') . '.');
+    $agregar('Configuración', !empty($cfg['activo']) && $urlOk,
+        'GLPI ' . (empty($cfg['activo']) ? 'inactivo' : 'activo') . ', URL ' . ($urlOk ? 'definida' : 'falta') . ', App-Token ' . ($tokenOk ? 'definido' : 'no definido (opcional según tu GLPI)') . '.');
 
-    if (!$urlOk || !$tokenOk) {
-        $agregar('Conexión', false, 'Completa url y app_token en config.php antes de probar.');
+    if (!empty($cfg['activo']) === false || !$urlOk) {
+        $agregar('Conexión', false, 'Activa GLPI y completa la url en config.php antes de probar.');
 
         return ['pasos' => $pasos, 'exito' => false];
     }
 
     $base = rtrim($cfg['url'], '/');
-    $r = glpi_http($base . '/initSession', [
-        'Content-Type: application/json',
-        'App-Token: ' . $cfg['app_token'],
+    $r = glpi_http($base . '/initSession', glpi_cabeceras($cfg, [
         'Authorization: Basic ' . base64_encode($usuario . ':' . $clave),
-    ]);
+    ]));
 
     $inicio = ($r['cuerpo'] !== null && $r['codigo'] < 400) ? json_decode($r['cuerpo'], true) : null;
     $sesion = $inicio['session_token'] ?? null;
@@ -137,7 +143,7 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
 
     $agregar('Inicio de sesión (initSession)', true, 'session_token recibido correctamente.');
 
-    $cab = ['Content-Type: application/json', 'App-Token: ' . $cfg['app_token'], 'Session-Token: ' . $sesion];
+    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $sesion]);
     $full = glpi_peticion($base . '/getFullSession', $cab);
     glpi_peticion($base . '/killSession', $cab);
 
@@ -172,4 +178,65 @@ function glpi_probar(array $cfg, PDO $db, string $usuario, string $clave): array
     $agregar('Permiso asignado', true, 'El perfil "' . $perfil . '" entra como "' . ($permisos === 'admin' ? 'edición total' : 'solo ver') . '".');
 
     return ['pasos' => $pasos, 'exito' => true];
+}
+
+function glpi_sesion_servicio(array $cfg): array
+{
+    if (empty($cfg['activo']) || empty($cfg['url'])) {
+        return ['sesion' => null, 'error' => 'GLPI inactivo o sin URL en config.php.'];
+    }
+
+    if (empty($cfg['user_token'])) {
+        return ['sesion' => null, 'error' => 'Falta user_token en config.php.'];
+    }
+
+    $base = rtrim($cfg['url'], '/');
+    $r = glpi_http($base . '/initSession', glpi_cabeceras($cfg, ['Authorization: user_token ' . $cfg['user_token']]));
+    $ini = ($r['cuerpo'] !== null && $r['codigo'] < 400) ? json_decode($r['cuerpo'], true) : null;
+
+    if (empty($ini['session_token'])) {
+        $msg = $r['error'] ?: ('HTTP ' . $r['codigo'] . '. ' . (is_string($r['cuerpo']) ? mb_substr(strip_tags($r['cuerpo']), 0, 160) : 'Sin respuesta.'));
+
+        return ['sesion' => null, 'error' => $msg];
+    }
+
+    return ['sesion' => $ini['session_token'], 'error' => null];
+}
+
+function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
+{
+    $s = glpi_sesion_servicio($cfg);
+
+    if (!$s['sesion']) {
+        return ['ok' => false, 'error' => $s['error'], 'columnas' => [], 'filas' => []];
+    }
+
+    $base = rtrim($cfg['url'], '/');
+    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
+    $url = $base . '/' . rawurlencode($itemtype) . '?range=0-' . max(0, $limite - 1) . '&expand_dropdowns=true';
+    $r = glpi_http($url, $cab);
+    glpi_peticion($base . '/killSession', $cab);
+
+    if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
+        $msg = $r['error'] ?: ('HTTP ' . $r['codigo'] . '. ' . (is_string($r['cuerpo']) ? mb_substr(strip_tags($r['cuerpo']), 0, 200) : 'Sin respuesta.'));
+
+        return ['ok' => false, 'error' => $msg, 'columnas' => [], 'filas' => []];
+    }
+
+    $datos = json_decode($r['cuerpo'], true);
+
+    if (!is_array($datos)) {
+        return ['ok' => false, 'error' => 'La respuesta de GLPI no es una lista válida.', 'columnas' => [], 'filas' => []];
+    }
+
+    $filas = array_values(array_filter($datos, 'is_array'));
+    $columnas = [];
+
+    foreach ($filas as $f) {
+        foreach (array_keys($f) as $k) {
+            $columnas[$k] = true;
+        }
+    }
+
+    return ['ok' => true, 'error' => null, 'columnas' => array_keys($columnas), 'filas' => $filas];
 }

@@ -13,8 +13,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirigir('glpi-test.php');
     }
 
-    $usuarioPrueba = trim($_POST['usuario'] ?? '');
-    $resultado = glpi_probar($glpi, $db, $usuarioPrueba, $_POST['clave'] ?? '');
+    $accion = $_POST['accion'] ?? '';
+
+    if ($accion === 'guardar') {
+        config_guardar($db, 'glpi_activo', isset($_POST['activo']) ? '1' : '0');
+        config_guardar($db, 'glpi_url', trim($_POST['url'] ?? ''));
+        if (trim($_POST['app_token'] ?? '') !== '') {
+            config_guardar($db, 'glpi_app_token', trim($_POST['app_token']));
+        }
+        if (trim($_POST['user_token'] ?? '') !== '') {
+            config_guardar($db, 'glpi_user_token', trim($_POST['user_token']));
+        }
+        flash('Configuración de GLPI guardada.', 'success');
+        redirigir('glpi-test.php');
+    }
+
+    if ($accion === 'probar') {
+        $usuarioPrueba = trim($_POST['usuario'] ?? '');
+        $resultado = glpi_probar($glpi, $db, $usuarioPrueba, $_POST['clave'] ?? '');
+    }
 }
 
 $mapa = $db->query('SELECT perfil_glpi, permisos, activo FROM roles_glpi_map ORDER BY perfil_glpi')->fetchAll();
@@ -28,19 +45,48 @@ ob_start();
 <div class="page-header">
     <div>
         <h2 class="page-title">Acceso GLPI</h2>
-        <p class="page-subtitle">Prueba la conexión con GLPI sin guardar ninguna clave</p>
+        <p class="page-subtitle">Configura y prueba la conexión con GLPI. El token se guarda en la base de datos, no en el código.</p>
     </div>
 </div>
 
 <div class="grid gap-4 lg:grid-cols-2">
     <div class="space-y-4">
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Configuración actual</h3></div>
+            <div class="card-header"><h3 class="card-title">Configuración de GLPI</h3></div>
+            <div class="card-body">
+                <form method="post" class="space-y-4">
+                    <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="accion" value="guardar">
+                    <label class="flex items-center gap-2 text-sm font-medium text-stone-700">
+                        <input type="checkbox" name="activo" class="size-4 rounded border-stone-300" <?= !empty($glpi['activo']) ? 'checked' : '' ?>> Activar ingreso con GLPI
+                    </label>
+                    <div>
+                        <label for="url" class="label">URL de la API (apirest.php)</label>
+                        <input id="url" name="url" type="text" value="<?= e($glpi['url'] ?? '') ?>" class="input" placeholder="https://helpdesk.ngr.com.pe/apirest.php">
+                    </div>
+                    <div>
+                        <label for="app_token" class="label">App-Token <span class="text-stone-400">(cliente API)</span></label>
+                        <input id="app_token" name="app_token" type="password" class="input" autocomplete="off" placeholder="<?= !empty($glpi['app_token']) ? '•••••• guardado — dejar en blanco para conservarlo' : 'opcional según tu GLPI' ?>">
+                    </div>
+                    <div>
+                        <label for="user_token" class="label">User-Token <span class="text-stone-400">(servicio, para traer data)</span></label>
+                        <input id="user_token" name="user_token" type="password" class="input" autocomplete="off" placeholder="<?= !empty($glpi['user_token']) ? '•••••• guardado — dejar en blanco para conservarlo' : 'token personal de GLPI' ?>">
+                    </div>
+                    <p class="field-help">Los tokens guardados no se muestran. Deja el campo en blanco para conservar el actual, o escribe uno nuevo para reemplazarlo.</p>
+                    <div class="flex justify-end">
+                        <button type="submit" class="btn-primary"><i class="bi bi-save"></i> Guardar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h3 class="card-title">Estado actual</h3></div>
             <div class="card-body space-y-2 text-sm">
-                <div class="flex items-center justify-between"><span class="text-stone-500">Estado</span><span class="<?= !empty($glpi['activo']) ? 'badge-green' : 'badge-gray' ?>"><?= !empty($glpi['activo']) ? 'Activo' : 'Inactivo' ?></span></div>
-                <div class="flex items-center justify-between"><span class="text-stone-500">URL (apirest.php)</span><span class="<?= !empty($glpi['url']) ? 'badge-green' : 'badge-amber' ?>"><?= !empty($glpi['url']) ? e($glpi['url']) : 'falta' ?></span></div>
-                <div class="flex items-center justify-between"><span class="text-stone-500">App-Token</span><span class="<?= !empty($glpi['app_token']) ? 'badge-green' : 'badge-amber' ?>"><?= !empty($glpi['app_token']) ? 'definido' : 'falta' ?></span></div>
-                <p class="field-help">Estos valores se editan en <code>app/config/config.php</code> (local, fuera del repositorio). El token nunca se muestra ni se guarda aquí.</p>
+                <div class="flex items-center justify-between"><span class="text-stone-500">Ingreso con GLPI</span><span class="<?= !empty($glpi['activo']) ? 'badge-green' : 'badge-gray' ?>"><?= !empty($glpi['activo']) ? 'Activo' : 'Inactivo' ?></span></div>
+                <div class="flex items-center justify-between"><span class="text-stone-500">URL</span><span class="<?= !empty($glpi['url']) ? 'badge-green' : 'badge-amber' ?>"><?= !empty($glpi['url']) ? e($glpi['url']) : 'falta' ?></span></div>
+                <div class="flex items-center justify-between"><span class="text-stone-500">App-Token</span><span class="<?= !empty($glpi['app_token']) ? 'badge-green' : 'badge-gray' ?>"><?= !empty($glpi['app_token']) ? 'definido' : 'no definido' ?></span></div>
+                <div class="flex items-center justify-between"><span class="text-stone-500">User-Token</span><span class="<?= !empty($glpi['user_token']) ? 'badge-green' : 'badge-gray' ?>"><?= !empty($glpi['user_token']) ? 'definido' : 'no definido' ?></span></div>
             </div>
         </div>
 
@@ -49,6 +95,7 @@ ob_start();
             <div class="card-body">
                 <form method="post" class="space-y-4">
                     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                    <input type="hidden" name="accion" value="probar">
                     <div>
                         <label for="usuario" class="label">Usuario de GLPI</label>
                         <input id="usuario" name="usuario" type="text" value="<?= e($usuarioPrueba) ?>" required class="input" autocomplete="off">
