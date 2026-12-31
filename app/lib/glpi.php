@@ -332,6 +332,96 @@ function glpi_explorar(array $cfg, array $itemtypes): array
     return ['ok' => true, 'error' => null, 'items' => $items];
 }
 
+function glpi_usuarios_de_grupos(array $cfg, array $gruposIds): array
+{
+    $s = glpi_sesion_servicio($cfg);
+
+    if (!$s['sesion']) {
+        return ['ok' => false, 'error' => $s['error'], 'filas' => []];
+    }
+
+    $base = glpi_base($cfg['url']);
+    $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
+    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 0, 'is_recursive' => true]));
+
+    $leer = function (string $itemtype) use ($base, $cab): ?array {
+        $r = glpi_http($base . '/' . $itemtype . '?range=0-9999&is_recursive=true', $cab);
+
+        if ($r['cuerpo'] === null || $r['codigo'] >= 400) {
+            return null;
+        }
+
+        $d = json_decode($r['cuerpo'], true);
+
+        return is_array($d) ? array_values(array_filter($d, 'is_array')) : [];
+    };
+
+    $grupos = $leer('Group');
+    $usuarios = $leer('User');
+    $correos = $leer('UserEmail');
+    $relacion = $leer('Group_User');
+    glpi_peticion($base . '/killSession', $cab);
+
+    if ($relacion === null || $usuarios === null) {
+        return ['ok' => false, 'error' => 'No se pudieron leer los usuarios o sus grupos en GLPI.', 'filas' => []];
+    }
+
+    $nombreGrupo = [];
+    foreach ($grupos ?: [] as $g) {
+        $nombreGrupo[(int) ($g['id'] ?? 0)] = trim((string) ($g['completename'] ?? $g['name'] ?? ''));
+    }
+
+    $datoUsuario = [];
+    foreach ($usuarios as $u) {
+        $id = (int) ($u['id'] ?? 0);
+        $nombre = trim(trim((string) ($u['realname'] ?? '')) . ' ' . trim((string) ($u['firstname'] ?? '')));
+        if ($nombre === '') {
+            $nombre = trim((string) ($u['name'] ?? ''));
+        }
+        $datoUsuario[$id] = ['nombre' => $nombre, 'login' => trim((string) ($u['name'] ?? '')), 'telefono' => trim((string) ($u['phone'] ?? ''))];
+    }
+
+    $correoUsuario = [];
+    foreach ($correos ?: [] as $c) {
+        $uid = (int) ($c['users_id'] ?? 0);
+        $mail = trim((string) ($c['email'] ?? ''));
+        if ($mail === '') {
+            continue;
+        }
+        if (!isset($correoUsuario[$uid]) || !empty($c['is_default'])) {
+            $correoUsuario[$uid] = $mail;
+        }
+    }
+
+    $filtro = array_flip(array_map('intval', $gruposIds));
+    $filas = [];
+    foreach ($relacion as $rel) {
+        $gid = (int) ($rel['groups_id'] ?? 0);
+        $uid = (int) ($rel['users_id'] ?? 0);
+
+        if ($gruposIds && !isset($filtro[$gid])) {
+            continue;
+        }
+        if (!isset($datoUsuario[$uid])) {
+            continue;
+        }
+
+        $filas[] = [
+            'usuario_id' => $uid,
+            'grupo_id' => $gid,
+            'usuario' => $datoUsuario[$uid]['nombre'],
+            'login' => $datoUsuario[$uid]['login'],
+            'grupo' => $nombreGrupo[$gid] ?? ('#' . $gid),
+            'correo' => $correoUsuario[$uid] ?? '',
+            'telefono' => $datoUsuario[$uid]['telefono'],
+        ];
+    }
+
+    usort($filas, fn ($a, $b) => strcasecmp($a['grupo'] . $a['usuario'], $b['grupo'] . $b['usuario']));
+
+    return ['ok' => true, 'error' => null, 'filas' => $filas];
+}
+
 function glpi_grupos(array $cfg): array
 {
     $s = glpi_sesion_servicio($cfg);
