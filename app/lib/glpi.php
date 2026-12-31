@@ -57,6 +57,29 @@ function glpi_cabeceras(array $cfg, array $extra = []): array
     return array_merge($cab, $extra);
 }
 
+function glpi_pista(?string $msg): ?string
+{
+    $m = strtoupper((string) $msg);
+
+    if (str_contains($m, 'USER_TOKEN')) {
+        return 'El User-Token no es válido o quedó uno viejo guardado. Cópialo de GLPI (tu avatar → Preferencias → "Claves de acceso remoto" → token de API; usa Regenerar si hace falta) y pégalo en Acceso GLPI → User-Token.';
+    }
+
+    if (str_contains($m, 'APP_TOKEN')) {
+        return 'El App-Token no corresponde a un cliente API válido. Revísalo en GLPI: Configuración → General → API → cliente API.';
+    }
+
+    if (str_contains($m, 'LOGIN_WITH_CREDENTIAL') || str_contains($m, 'LOGIN_PARAMETERS')) {
+        return 'Revisa el usuario y la contraseña, o habilita el ingreso por credenciales en GLPI: Configuración → General → API.';
+    }
+
+    if (str_contains($m, 'IP')) {
+        return 'El cliente API podría tener restricción por rango de IP. Agrega la IP de este equipo en GLPI: Configuración → General → API.';
+    }
+
+    return null;
+}
+
 function glpi_base(string $url): string
 {
     $url = rtrim(trim($url), '/');

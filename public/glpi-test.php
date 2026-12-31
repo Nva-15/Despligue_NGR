@@ -130,6 +130,9 @@ ob_start();
                             </div>
                         </div>
                     <?php endforeach; ?>
+                    <?php $ult = end($resultado['pasos']); if (!$resultado['exito'] && ($pista = glpi_pista($ult['detalle'] ?? ''))): ?>
+                        <div class="alert-warning"><i class="bi bi-lightbulb"></i><span><?= e($pista) ?></span></div>
+                    <?php endif; ?>
                 </div>
             </div>
         <?php endif; ?>

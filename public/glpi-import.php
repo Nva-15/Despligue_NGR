@@ -63,6 +63,9 @@ ob_start();
 <?php if ($muestra !== null): ?>
     <?php if (!$muestra['ok']): ?>
         <div class="alert-danger"><i class="bi bi-exclamation-triangle"></i><span><?= e($muestra['error']) ?></span></div>
+        <?php if ($pista = glpi_pista($muestra['error'])): ?>
+            <div class="alert-warning mt-3"><i class="bi bi-lightbulb"></i><span><?= e($pista) ?></span></div>
+        <?php endif; ?>
     <?php elseif (!$muestra['filas']): ?>
         <div class="alert-warning"><i class="bi bi-info-circle"></i><span>La conexión funcionó pero GLPI no devolvió filas para «<?= e($itemtype) ?>».</span></div>
     <?php else: ?>
