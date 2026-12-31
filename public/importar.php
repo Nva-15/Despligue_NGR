@@ -5,6 +5,10 @@ requerir_edicion();
 
 $columnas = ['nombre', 'marca', 'sistema', 'ip', 'direccion', 'codigo_sap', 'serie_sunat', 'cod_sunat', 'ho', 'sucursal', 'serie_doc_manuales', 'correo', 'estado'];
 
+$prefijoMarca = ['BB' => 'Bembos', 'CW' => 'China Wok', 'DB' => 'Don Belisario', 'DD' => 'Dunkin', 'PJ' => "Papa John's", 'PP' => 'Popeyes'];
+
+$codigoTienda = fn (string $nombre): string => strtoupper(preg_replace('/[^A-Za-z].*$/', '', trim($nombre)));
+
 $etiquetas = [
     'nombre' => 'Nombre / Tienda', 'marca' => 'Marca', 'sistema' => 'Sistema', 'ip' => 'IP',
     'direccion' => 'Dirección', 'codigo_sap' => 'Código SAP', 'serie_sunat' => 'Serie SUNAT',
@@ -134,7 +138,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $marcaFija = (int) ($_POST['marca_fija'] ?? 0) ?: null;
         $sinDuplicar = isset($_POST['sin_duplicar']);
         $marcaCodigo = isset($_POST['marca_codigo']);
-        $prefijoMarca = ['BB' => 'Bembos', 'CW' => 'China Wok', 'DB' => 'Don Belisario', 'DD' => 'Dunkin', 'PJ' => "Papa John's", 'PP' => 'Popeyes'];
         $colorMarca = ['Bembos' => '#D52B1E', 'China Wok' => '#C8102E', 'Don Belisario' => '#8B5E3C', 'Dunkin' => '#FF6E1B', "Papa John's" => '#2E7D32', 'Popeyes' => '#F58220'];
 
         $marcasMapa = [];
@@ -168,6 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $importadas = 0;
         $omitidas = 0;
         $avisos = [];
+        $vistosArchivo = [];
 
         foreach ($filas as $i => $reg) {
             if ($i === 0) {
@@ -178,11 +182,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $nombre = $valor('nombre');
 
             if ($nombre === '') {
+                continue;
+            }
+
+            $clave = mb_strtolower($nombre);
+
+            if (isset($vistosArchivo[$clave])) {
                 $omitidas++;
                 continue;
             }
 
-            if ($sinDuplicar && isset($existentes[mb_strtolower($nombre)])) {
+            if ($sinDuplicar && isset($existentes[$clave])) {
                 $omitidas++;
                 continue;
             }
@@ -198,11 +208,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($marcaCodigo) {
-                $pref = strtoupper(preg_replace('/[^A-Za-z].*$/', '', $nombre));
+                $pref = $codigoTienda($nombre);
                 if (isset($prefijoMarca[$pref])) {
                     $marcaId = $asegurarMarca($prefijoMarca[$pref]);
-                } elseif ($pref !== '') {
-                    $avisos[] = "«$nombre»: código \"$pref\" no reconocido, quedó sin marca por código.";
+                } else {
+                    $omitidas++;
+                    continue;
                 }
             }
 
@@ -240,7 +251,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'mantenimiento_hasta' => null,
                 'observacion_mantenimiento' => null,
             ]);
-            $existentes[mb_strtolower($nombre)] = true;
+            $vistosArchivo[$clave] = true;
+            $existentes[$clave] = true;
             $importadas++;
         }
 
@@ -266,8 +278,36 @@ if ($resultado === null && ($_GET['paso'] ?? '') === 'mapa' && !empty($_SESSION[
             break;
         }
     }
+
+    $nombreCol = $sugerencia['nombre'] ?? null;
+    $unicas = [];
+    $conCodigo = [];
+    $vistasPrev = [];
+    foreach (array_slice($filas, 1) as $reg) {
+        if ($nombreCol === null) {
+            $unicas[] = $reg;
+            continue;
+        }
+        $nom = trim((string) ($reg[$nombreCol] ?? ''));
+        if ($nom === '') {
+            continue;
+        }
+        $k = mb_strtolower($nom);
+        if (isset($vistasPrev[$k])) {
+            continue;
+        }
+        $vistasPrev[$k] = true;
+        $unicas[] = $reg;
+        if (isset($prefijoMarca[$codigoTienda($nom)])) {
+            $conCodigo[] = $reg;
+        }
+    }
+    if ($conCodigo) {
+        $unicas = $conCodigo;
+    }
+
     $paso = 'mapa';
-    $datos = ['cabecera' => $cabecera, 'filas' => $filas, 'sugerencia' => $sugerencia, 'obs_sug' => $obsSug, 'nombre' => $_SESSION['import_nombre'] ?? 'archivo', 'marcas' => marcas_todas($db)];
+    $datos = ['cabecera' => $cabecera, 'unicas' => $unicas, 'sugerencia' => $sugerencia, 'obs_sug' => $obsSug, 'nombre' => $_SESSION['import_nombre'] ?? 'archivo', 'marcas' => marcas_todas($db)];
 }
 
 $titulo = 'Importar tiendas';
@@ -366,19 +406,19 @@ ob_start();
             </div>
         </div>
 
-        <?php $totalFilas = count($datos['filas']) - 1; ?>
+        <?php $totalFilas = count($datos['unicas']); ?>
         <div class="card overflow-hidden">
             <div class="card-header">
                 <h3 class="card-title">Vista previa · <?= $totalFilas ?> tienda(s) en total</h3>
             </div>
-            <div class="alert-info m-4"><i class="bi bi-info-circle"></i><span>Se importarán las <b><?= $totalFilas ?></b> tiendas del archivo<?= $totalFilas > 20 ? ' (abajo se muestran solo las primeras 20)' : '' ?>. Las que ya existan se saltan si «No duplicar» está activo.</span></div>
+            <div class="alert-info m-4"><i class="bi bi-info-circle"></i><span>Se importarán <b><?= $totalFilas ?></b> tiendas (solo filas con nombre, sin repetir)<?= $totalFilas > 20 ? '; abajo se muestran las primeras 20' : '' ?>. Las que ya existan se saltan si «No duplicar» está activo.</span></div>
             <div class="table-wrap max-h-[28rem] overflow-auto">
                 <table class="table">
                     <thead>
                         <tr><?php foreach ($datos['cabecera'] as $h): ?><th><?= e((string) $h) ?></th><?php endforeach; ?></tr>
                     </thead>
                     <tbody>
-                        <?php foreach (array_slice($datos['filas'], 1, 20) as $reg): ?>
+                        <?php foreach (array_slice($datos['unicas'], 0, 20) as $reg): ?>
                             <tr>
                                 <?php foreach ($datos['cabecera'] as $col => $h): ?>
                                     <td class="whitespace-nowrap text-stone-700"><?= e((string) ($reg[$col] ?? '')) ?></td>
