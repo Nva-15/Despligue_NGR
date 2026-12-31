@@ -15,14 +15,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'db') {
         flash('La sesión expiró, intente nuevamente.', 'warning');
     } else {
         $motores = ['mysql', 'sqlsrv', 'pgsql', 'firebird'];
+        $texto = fn (string $c) => trim($_POST[$c] ?? '') !== '' ? trim($_POST[$c]) : null;
         config_db_guardar($db, [
+            'admin_usuario' => $texto('admin_usuario'),
+            'admin_clave' => $texto('admin_clave'),
+            'caja_usuario' => $texto('caja_usuario'),
+            'caja_clave' => $texto('caja_clave'),
             'db_motor' => in_array($_POST['db_motor'] ?? '', $motores, true) ? $_POST['db_motor'] : 'mysql',
             'db_puerto' => trim($_POST['db_puerto'] ?? '') !== '' ? (string) (int) $_POST['db_puerto'] : null,
-            'db_nombre' => trim($_POST['db_nombre'] ?? '') !== '' ? trim($_POST['db_nombre']) : null,
-            'db_usuario' => trim($_POST['db_usuario'] ?? '') !== '' ? trim($_POST['db_usuario']) : null,
-            'db_clave' => trim($_POST['db_clave'] ?? '') !== '' ? trim($_POST['db_clave']) : null,
+            'db_nombre' => $texto('db_nombre'),
+            'db_usuario' => $texto('db_usuario'),
+            'db_clave' => $texto('db_clave'),
         ], $config['cripto_clave']);
-        flash('Acceso a base de datos guardado.', 'success');
+        flash('Accesos globales guardados.', 'success');
     }
     redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
 }
@@ -107,8 +112,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $cuentaUsada = null;
 
                     foreach ($intentos as $cta) {
-                        $usuario = $cta === 'caja' ? ($cred['usuario_caja'] ?? '') : ($cred['usuario_admin'] ?? '');
-                        $pass = $cta === 'caja' ? ($cred['clave_caja'] ?? '') : ($cred['clave_admin'] ?? '');
+                        if ($cta === 'caja') {
+                            $usuario = ($cred['usuario_caja'] ?? '') ?: $gdb['caja_usuario'];
+                            $pass = ($cred['clave_caja'] ?? '') ?: $gdb['caja_clave'];
+                        } else {
+                            $usuario = ($cred['usuario_admin'] ?? '') ?: $gdb['admin_usuario'];
+                            $pass = ($cred['clave_admin'] ?? '') ?: $gdb['admin_clave'];
+                        }
                         if (trim((string) $usuario) === '' || (string) $pass === '') {
                             continue;
                         }
@@ -288,9 +298,39 @@ ob_start();
 <form method="post" class="card mt-4" id="formDbGlobal">
     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
     <input type="hidden" name="form" value="db">
-    <div class="card-header"><h3 class="card-title"><i class="bi bi-database-lock text-vino-700"></i> Acceso a base de datos (igual para todas las tiendas)</h3></div>
-    <div class="card-body">
-        <div class="alert-info mb-4"><i class="bi bi-info-circle"></i><span>Usuario y clave con los que el portal se conecta a la base de datos de los equipos para las consultas. El host es la IP de cada tienda. La clave se guarda cifrada; déjala en blanco para conservarla.</span></div>
+    <div class="card-header"><h3 class="card-title"><i class="bi bi-database-lock text-vino-700"></i> Accesos globales (iguales para todas las tiendas)</h3></div>
+    <div class="card-body space-y-5">
+        <div class="alert-info"><i class="bi bi-info-circle"></i><span>Usuarios y claves que el portal usa para conectarse a todos los equipos. Si una tienda tiene credenciales propias en su ficha, esas mandan. Las claves se guardan cifradas; déjalas en blanco para conservarlas.</span></div>
+
+        <div>
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Cuenta administrador (.\administrador)</p>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label for="admin_usuario" class="label">Usuario administrador</label>
+                    <input id="admin_usuario" name="admin_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['admin_usuario']) ?>" placeholder="administrador">
+                </div>
+                <div>
+                    <label for="admin_clave" class="label">Clave administrador <?= $gdb['tiene_admin'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                    <input id="admin_clave" name="admin_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_admin'] ? '••••••••' : '' ?>">
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Cuenta caja (.\caja)</p>
+            <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label for="caja_usuario" class="label">Usuario caja</label>
+                    <input id="caja_usuario" name="caja_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['caja_usuario']) ?>" placeholder="caja">
+                </div>
+                <div>
+                    <label for="caja_clave" class="label">Clave caja <?= $gdb['tiene_caja'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                    <input id="caja_clave" name="caja_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_caja'] ? '••••••••' : '' ?>">
+                </div>
+            </div>
+        </div>
+
+        <p class="text-xs font-semibold uppercase tracking-wide text-stone-400">Base de datos del equipo</p>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
                 <label for="db_motor" class="label">Motor</label>

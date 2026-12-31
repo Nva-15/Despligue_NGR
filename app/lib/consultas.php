@@ -165,6 +165,12 @@ function config_db_obtener(PDO $db, string $claveCripto): array
     $c = config_todo($db);
 
     return [
+        'admin_usuario' => $c['deploy_admin_usuario'] ?? '',
+        'admin_clave' => !empty($c['deploy_admin_clave']) ? cripto_descifrar($c['deploy_admin_clave'], $claveCripto) : null,
+        'tiene_admin' => !empty($c['deploy_admin_clave']),
+        'caja_usuario' => $c['deploy_caja_usuario'] ?? '',
+        'caja_clave' => !empty($c['deploy_caja_clave']) ? cripto_descifrar($c['deploy_caja_clave'], $claveCripto) : null,
+        'tiene_caja' => !empty($c['deploy_caja_clave']),
         'db_motor' => $c['deploy_db_motor'] ?? 'mysql',
         'db_puerto' => $c['deploy_db_puerto'] ?? '',
         'db_nombre' => $c['deploy_db_nombre'] ?? '',
@@ -176,13 +182,17 @@ function config_db_obtener(PDO $db, string $claveCripto): array
 
 function config_db_guardar(PDO $db, array $d, string $claveCripto): void
 {
+    config_guardar($db, 'deploy_admin_usuario', $d['admin_usuario'] ?? null);
+    config_guardar($db, 'deploy_caja_usuario', $d['caja_usuario'] ?? null);
     config_guardar($db, 'deploy_db_motor', $d['db_motor'] ?? null);
     config_guardar($db, 'deploy_db_puerto', $d['db_puerto'] ?? null);
     config_guardar($db, 'deploy_db_nombre', $d['db_nombre'] ?? null);
     config_guardar($db, 'deploy_db_usuario', $d['db_usuario'] ?? null);
 
-    if (array_key_exists('db_clave', $d) && $d['db_clave'] !== null) {
-        config_guardar($db, 'deploy_db_clave', cripto_cifrar((string) $d['db_clave'], $claveCripto));
+    foreach (['admin_clave' => 'deploy_admin_clave', 'caja_clave' => 'deploy_caja_clave', 'db_clave' => 'deploy_db_clave'] as $campo => $clave) {
+        if (array_key_exists($campo, $d) && $d[$campo] !== null) {
+            config_guardar($db, $clave, cripto_cifrar((string) $d[$campo], $claveCripto));
+        }
     }
 }
 
