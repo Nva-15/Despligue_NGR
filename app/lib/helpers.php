@@ -40,6 +40,26 @@ function flash(?string $mensaje = null, string $tipo = 'info'): ?array
     return $f;
 }
 
+function fecha_corta(?string $fecha): string
+{
+    if (empty($fecha) || $fecha === '0000-00-00') {
+        return '';
+    }
+
+    $ts = strtotime($fecha);
+
+    return $ts ? date('d/m/Y', $ts) : '';
+}
+
+function estado_info(string $estado): array
+{
+    return match ($estado) {
+        'inactivo' => ['clase' => 'badge-gray', 'etiqueta' => 'Inactivo', 'icono' => 'bi-slash-circle'],
+        'mantenimiento' => ['clase' => 'badge-amber', 'etiqueta' => 'Mantenimiento', 'icono' => 'bi-wrench-adjustable'],
+        default => ['clase' => 'badge-green', 'etiqueta' => 'Activo', 'icono' => 'bi-check-circle'],
+    };
+}
+
 function iniciales(string $nombre): string
 {
     $ini = '';

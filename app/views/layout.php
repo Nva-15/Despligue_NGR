@@ -29,16 +29,16 @@ $activo = $activo ?? '';
             <a href="index.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'inicio' ? 'menu-activo' : '' ?>">
                 <i class="menu-icono bi bi-grid-1x2-fill"></i><span class="menu-texto">Inicio</span>
             </a>
-            <p class="menu-titulo-grupo px-3 pb-1 pt-4 text-[0.65rem] font-semibold uppercase tracking-wide text-stone-500">Próximamente</p>
-            <span class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm opacity-50">
+            <a href="tiendas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'tiendas' ? 'menu-activo' : '' ?>">
                 <i class="menu-icono bi bi-shop"></i><span class="menu-texto">Tiendas</span>
-            </span>
-            <span class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm opacity-50">
+            </a>
+            <p class="menu-titulo-grupo px-3 pb-1 pt-4 text-[0.65rem] font-semibold uppercase tracking-wide text-stone-500">Catálogos</p>
+            <a href="marcas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'marcas' ? 'menu-activo' : '' ?>">
                 <i class="menu-icono bi bi-tags"></i><span class="menu-texto">Marcas</span>
-            </span>
-            <span class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm opacity-50">
+            </a>
+            <a href="sistemas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'sistemas' ? 'menu-activo' : '' ?>">
                 <i class="menu-icono bi bi-pc-display"></i><span class="menu-texto">Sistemas</span>
-            </span>
+            </a>
         </nav>
         <div class="menu-usuario flex items-center gap-3 border-t border-white/10 p-4">
             <span class="avatar size-9 text-sm"><?= e(iniciales($u['nombre'])) ?></span>

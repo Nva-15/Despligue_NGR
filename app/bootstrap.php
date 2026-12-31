@@ -14,6 +14,7 @@ date_default_timezone_set($config['app']['zona_horaria'] ?? 'America/Lima');
 require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/helpers.php';
 require __DIR__ . '/lib/auth.php';
+require __DIR__ . '/lib/consultas.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();

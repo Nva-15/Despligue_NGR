@@ -25,8 +25,8 @@ Más adelante el login usará los usuarios y perfiles de **GLPI**:
 
 ## Fases
 - **F0 — Base (lista):** conexión a MySQL, login por sesión, layout con estilo NGR y logo.
-- **F1 — Tiendas:** CRUD de tiendas, catálogos de marcas y sistemas, listado con
-  filtros (marca, estado, sistema) y buscador.
+- **F1 — Tiendas (lista):** CRUD de tiendas, catálogos de marcas (con color y logo)
+  y sistemas, listado con filtros (marca, estado) y buscador, inicio con indicadores.
 - **F2 — Conexiones (CID):** varias por tienda, con sub-formulario dinámico.
 - **F3 — Estado y mantenimiento:** activo / inactivo / mantenimiento con fecha y
   observación; reactivación automática al vencer.
