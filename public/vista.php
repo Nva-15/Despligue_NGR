@@ -120,10 +120,25 @@ ob_start();
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 px-4 py-3 text-sm text-stone-500">
         <span>Mostrando <?= $desde ?>–<?= $hasta ?> de <?= $total ?> tienda(s)</span>
         <?php if ($paginas > 1): ?>
-            <div class="flex items-center gap-2">
-                <a href="?<?= e($qs(['p' => $pagina - 1])) ?>" class="btn-secondary btn-sm <?= $pagina <= 1 ? 'pointer-events-none opacity-40' : '' ?>"><i class="bi bi-chevron-left"></i></a>
-                <span>Página <?= $pagina ?> de <?= $paginas ?></span>
-                <a href="?<?= e($qs(['p' => $pagina + 1])) ?>" class="btn-secondary btn-sm <?= $pagina >= $paginas ? 'pointer-events-none opacity-40' : '' ?>"><i class="bi bi-chevron-right"></i></a>
+            <div class="flex items-center gap-1">
+                <a href="?<?= e($qs(['p' => $pagina - 1])) ?>" class="btn-secondary btn-sm <?= $pagina <= 1 ? 'pointer-events-none opacity-40' : '' ?>" title="Anterior"><i class="bi bi-chevron-left"></i></a>
+                <?php
+                $nums = [];
+                for ($i = 1; $i <= $paginas; $i++) {
+                    if ($i === 1 || $i === $paginas || abs($i - $pagina) <= 1) {
+                        $nums[] = $i;
+                    } elseif (empty($nums) || end($nums) !== '…') {
+                        $nums[] = '…';
+                    }
+                }
+                foreach ($nums as $n):
+                    if ($n === '…'): ?>
+                        <span class="px-1 text-stone-400">…</span>
+                    <?php else: ?>
+                        <a href="?<?= e($qs(['p' => $n])) ?>" class="btn-sm <?= $n === $pagina ? 'btn-primary' : 'btn-secondary' ?>"><?= $n ?></a>
+                    <?php endif;
+                endforeach; ?>
+                <a href="?<?= e($qs(['p' => $pagina + 1])) ?>" class="btn-secondary btn-sm <?= $pagina >= $paginas ? 'pointer-events-none opacity-40' : '' ?>" title="Siguiente"><i class="bi bi-chevron-right"></i></a>
             </div>
         <?php endif; ?>
     </div>
