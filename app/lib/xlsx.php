@@ -97,85 +97,115 @@ function xlsx_leer(string $ruta, int $maxFilas = 100000): array
         }
     }
 
-    $hojaRuta = 'xl/worksheets/sheet1.xml';
     $wb = $obtener('xl/workbook.xml');
     $rels = $obtener('xl/_rels/workbook.xml.rels');
 
-    if ($wb !== false && $rels !== false && preg_match('/<sheet[^>]*r:id="([^"]+)"/', $wb, $m1)) {
-        $rid = preg_quote($m1[1], '/');
-
-        if (preg_match('/<Relationship[^>]*Id="' . $rid . '"[^>]*Target="([^"]+)"/', $rels, $m2)
-            || preg_match('/<Relationship[^>]*Target="([^"]+)"[^>]*Id="' . $rid . '"/', $rels, $m2)) {
-            $target = ltrim($m2[1], '/');
-            $hojaRuta = strpos($target, 'xl/') === 0 ? $target : 'xl/' . $target;
+    $destinos = [];
+    if ($rels !== false && preg_match_all('/<Relationship\b[^>]*>/', $rels, $mr)) {
+        foreach ($mr[0] as $rel) {
+            if (preg_match('/Id="([^"]+)"/', $rel, $a) && preg_match('/Target="([^"]+)"/', $rel, $b)) {
+                $destinos[$a[1]] = ltrim($b[1], '/');
+            }
         }
     }
 
-    $xml = $obtener($hojaRuta);
+    $hojas = [];
+    if ($wb !== false && preg_match_all('/<sheet\b[^>]*>/', $wb, $ms)) {
+        foreach ($ms[0] as $sheet) {
+            if (preg_match('/r:id="([^"]+)"/', $sheet, $a) && isset($destinos[$a[1]])) {
+                $t = $destinos[$a[1]];
+                $hojas[] = strpos($t, 'xl/') === 0 ? $t : 'xl/' . $t;
+            }
+        }
+    }
 
-    if ($xml === false) {
-        $xml = $obtener('xl/worksheets/sheet1.xml');
+    if (!$hojas) {
+        $hojas[] = 'xl/worksheets/sheet1.xml';
+    }
+
+    $leerHoja = function (string $xml) use ($compartidas, $maxFilas): array {
+        $dom = new DOMDocument();
+
+        if (!@$dom->loadXML($xml)) {
+            return [];
+        }
+
+        $filas = [];
+
+        foreach ($dom->getElementsByTagName('row') as $row) {
+            $celdas = [];
+            $maxCol = -1;
+
+            foreach ($row->getElementsByTagName('c') as $c) {
+                $ref = $c->getAttribute('r');
+                $col = count($celdas);
+
+                if (preg_match('/^([A-Z]+)/', $ref, $mm)) {
+                    $col = xlsx_col_idx($mm[1]);
+                }
+
+                $tipo = $c->getAttribute('t');
+                $valor = '';
+
+                if ($tipo === 'inlineStr') {
+                    foreach ($c->getElementsByTagName('t') as $tt) {
+                        $valor .= $tt->textContent;
+                    }
+                } else {
+                    $v = $c->getElementsByTagName('v')->item(0);
+                    $crudo = $v ? $v->textContent : '';
+                    $valor = $tipo === 's' ? ($compartidas[(int) $crudo] ?? '') : $crudo;
+                }
+
+                $celdas[$col] = $valor;
+
+                if ($col > $maxCol) {
+                    $maxCol = $col;
+                }
+            }
+
+            $fila = [];
+
+            for ($i = 0; $i <= $maxCol; $i++) {
+                $fila[$i] = $celdas[$i] ?? '';
+            }
+
+            $filas[] = $fila;
+
+            if (count($filas) >= $maxFilas) {
+                break;
+            }
+        }
+
+        return $filas;
+    };
+
+    $filas = [];
+
+    foreach ($hojas as $indice => $ruta) {
+        $xml = $obtener($ruta);
+
+        if ($xml === false) {
+            continue;
+        }
+
+        $deHoja = $leerHoja($xml);
+
+        if ($indice > 0 && $deHoja) {
+            array_shift($deHoja);
+        }
+
+        foreach ($deHoja as $f) {
+            $filas[] = $f;
+        }
     }
 
     if (isset($zip)) {
         $zip->close();
     }
 
-    if ($xml === false) {
-        return ['ok' => false, 'error' => 'No se encontró la hoja de datos en el Excel.', 'filas' => []];
-    }
-
-    $dom = new DOMDocument();
-
-    if (!@$dom->loadXML($xml)) {
-        return ['ok' => false, 'error' => 'No se pudo leer la hoja del Excel.', 'filas' => []];
-    }
-
-    $filas = [];
-
-    foreach ($dom->getElementsByTagName('row') as $row) {
-        $celdas = [];
-        $maxCol = -1;
-
-        foreach ($row->getElementsByTagName('c') as $c) {
-            $ref = $c->getAttribute('r');
-            $col = count($celdas);
-
-            if (preg_match('/^([A-Z]+)/', $ref, $mm)) {
-                $col = xlsx_col_idx($mm[1]);
-            }
-
-            $tipo = $c->getAttribute('t');
-            $valor = '';
-
-            if ($tipo === 'inlineStr') {
-                foreach ($c->getElementsByTagName('t') as $tt) {
-                    $valor .= $tt->textContent;
-                }
-            } else {
-                $v = $c->getElementsByTagName('v')->item(0);
-                $crudo = $v ? $v->textContent : '';
-                $valor = $tipo === 's' ? ($compartidas[(int) $crudo] ?? '') : $crudo;
-            }
-
-            $celdas[$col] = $valor;
-
-            if ($col > $maxCol) {
-                $maxCol = $col;
-            }
-        }
-
-        $fila = [];
-
-        for ($i = 0; $i <= $maxCol; $i++) {
-            $fila[$i] = $celdas[$i] ?? '';
-        }
-
-        $filas[] = $fila;
-
-        if (count($filas) >= $maxFilas) {
-            break;
-        }
+    if (!$filas) {
+        return ['ok' => false, 'error' => 'No se encontró data en las hojas del Excel.', 'filas' => []];
     }
 
     return ['ok' => true, 'error' => null, 'filas' => $filas];

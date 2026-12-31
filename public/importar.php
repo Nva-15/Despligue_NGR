@@ -131,7 +131,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirigir('importar.php?paso=mapa');
         }
 
-        $seleccion = (array) ($_POST['fila'] ?? []);
         $marcaFija = (int) ($_POST['marca_fija'] ?? 0) ?: null;
         $sinDuplicar = isset($_POST['sin_duplicar']);
         $marcaCodigo = isset($_POST['marca_codigo']);
@@ -154,6 +153,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (sistemas_todos($db) as $s) {
             $sistemasMapa[$norm($s['nombre'])] = (int) $s['id'];
         }
+        $asegurarSistema = function (string $nombre) use ($db, &$sistemasMapa, $norm): int {
+            $k = $norm($nombre);
+            if (!isset($sistemasMapa[$k])) {
+                $sistemasMapa[$k] = sistema_guardar($db, ['nombre' => $nombre, 'activo' => 1]);
+            }
+
+            return $sistemasMapa[$k];
+        };
+        $sisDetectar = isset($_POST['sis_detectar']);
+        $obsCol = ($_POST['obs_col'] ?? '') !== '' ? (int) $_POST['obs_col'] : null;
         $existentes = $sinDuplicar ? tiendas_nombres_normalizados($db) : [];
 
         $importadas = 0;
@@ -161,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $avisos = [];
 
         foreach ($filas as $i => $reg) {
-            if ($i === 0 || !isset($seleccion[$i])) {
+            if ($i === 0) {
                 continue;
             }
 
@@ -207,6 +216,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            if ($sisDetectar) {
+                $obs = $obsCol !== null ? strtolower((string) ($reg[$obsCol] ?? '')) : '';
+                $sistemaId = $asegurarSistema(str_contains($obs, 'simphony') || str_contains($obs, 'symphony') ? 'Simphony' : 'Pixel');
+            }
+
             $estado = in_array($valor('estado'), ['activo', 'inactivo', 'mantenimiento'], true) ? $valor('estado') : 'activo';
 
             tienda_guardar($db, [
@@ -245,8 +259,15 @@ if ($resultado === null && ($_GET['paso'] ?? '') === 'mapa' && !empty($_SESSION[
             $sugerencia[$c] = $i;
         }
     }
+    $obsSug = '';
+    foreach ($cabecera as $i => $h) {
+        if (in_array($norm((string) $h), ['observaciones', 'observacion', 'obs'], true)) {
+            $obsSug = $i;
+            break;
+        }
+    }
     $paso = 'mapa';
-    $datos = ['cabecera' => $cabecera, 'filas' => $filas, 'sugerencia' => $sugerencia, 'nombre' => $_SESSION['import_nombre'] ?? 'archivo', 'marcas' => marcas_todas($db)];
+    $datos = ['cabecera' => $cabecera, 'filas' => $filas, 'sugerencia' => $sugerencia, 'obs_sug' => $obsSug, 'nombre' => $_SESSION['import_nombre'] ?? 'archivo', 'marcas' => marcas_todas($db)];
 }
 
 $titulo = 'Importar tiendas';
@@ -326,32 +347,39 @@ ob_start();
                         No duplicar: saltar tiendas cuyo nombre ya existe
                     </label>
                 </div>
+                <div class="sm:col-span-2 border-t border-stone-200 pt-4">
+                    <label class="flex items-center gap-2 text-sm text-stone-700">
+                        <input type="checkbox" name="sis_detectar" value="1" class="h-4 w-4 accent-vino-700" checked>
+                        Detectar el sistema: si Observaciones dice <b>Simphony</b> → Simphony, el resto → <b>Pixel</b>
+                    </label>
+                    <div class="mt-2 max-w-sm">
+                        <label class="label">Columna de Observaciones</label>
+                        <select name="obs_col" class="input w-full">
+                            <option value="">— ninguna —</option>
+                            <?php foreach ($datos['cabecera'] as $i => $h): ?>
+                                <option value="<?= $i ?>" <?= ($datos['obs_sug'] !== '' && (int) $datos['obs_sug'] === $i) ? 'selected' : '' ?>><?= e((string) $h !== '' ? (string) $h : 'Columna ' . ($i + 1)) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <p class="field-help">Crea los sistemas Simphony/Pixel si no existen.</p>
+                    </div>
+                </div>
             </div>
         </div>
 
+        <?php $totalFilas = count($datos['filas']) - 1; ?>
         <div class="card overflow-hidden">
-            <div class="card-header flex items-center justify-between">
-                <h3 class="card-title">Filas del archivo (<?= count($datos['filas']) - 1 ?>)</h3>
-                <div class="flex items-center gap-2">
-                    <button type="button" id="todas" class="btn-secondary btn-sm">Marcar todas</button>
-                    <button type="button" id="ninguna" class="btn-secondary btn-sm">Quitar todas</button>
-                </div>
+            <div class="card-header">
+                <h3 class="card-title">Vista previa · <?= $totalFilas ?> tienda(s) en total</h3>
             </div>
+            <div class="alert-info m-4"><i class="bi bi-info-circle"></i><span>Se importarán las <b><?= $totalFilas ?></b> tiendas del archivo<?= $totalFilas > 20 ? ' (abajo se muestran solo las primeras 20)' : '' ?>. Las que ya existan se saltan si «No duplicar» está activo.</span></div>
             <div class="table-wrap max-h-[28rem] overflow-auto">
                 <table class="table">
                     <thead>
-                        <tr>
-                            <th class="w-12"></th>
-                            <?php foreach ($datos['cabecera'] as $h): ?><th><?= e((string) $h) ?></th><?php endforeach; ?>
-                        </tr>
+                        <tr><?php foreach ($datos['cabecera'] as $h): ?><th><?= e((string) $h) ?></th><?php endforeach; ?></tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($datos['filas'] as $i => $reg): ?>
-                            <?php if ($i === 0) {
-                                continue;
-                            } ?>
+                        <?php foreach (array_slice($datos['filas'], 1, 20) as $reg): ?>
                             <tr>
-                                <td><input type="checkbox" name="fila[<?= $i ?>]" value="1" class="fila-check h-4 w-4 accent-vino-700" checked></td>
                                 <?php foreach ($datos['cabecera'] as $col => $h): ?>
                                     <td class="whitespace-nowrap text-stone-700"><?= e((string) ($reg[$col] ?? '')) ?></td>
                                 <?php endforeach; ?>
@@ -360,19 +388,15 @@ ob_start();
                     </tbody>
                 </table>
             </div>
-            <div class="flex justify-end gap-2 border-t border-stone-200 p-4">
-                <a href="importar.php" class="btn-secondary">Cancelar</a>
-                <button type="submit" class="btn-primary"><i class="bi bi-upload"></i> Importar seleccionadas</button>
+            <div class="flex items-center justify-between gap-2 border-t border-stone-200 p-4">
+                <span class="text-sm text-stone-500"><?= $totalFilas > 20 ? 'y ' . ($totalFilas - 20) . ' más…' : '' ?></span>
+                <div class="flex gap-2">
+                    <a href="importar.php" class="btn-secondary">Cancelar</a>
+                    <button type="submit" class="btn-primary"><i class="bi bi-upload"></i> Importar <?= $totalFilas ?> tiendas</button>
+                </div>
             </div>
         </div>
     </form>
-    <script>
-        (function () {
-            const c = Array.from(document.querySelectorAll('.fila-check'));
-            document.getElementById('todas').addEventListener('click', () => c.forEach(x => x.checked = true));
-            document.getElementById('ninguna').addEventListener('click', () => c.forEach(x => x.checked = false));
-        })();
-    </script>
 
 <?php else: ?>
     <div class="max-w-xl space-y-4">
