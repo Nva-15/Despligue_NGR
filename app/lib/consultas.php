@@ -52,6 +52,17 @@ function marcas_nombres_normalizados(PDO $db): array
     return $nombres;
 }
 
+function tiendas_nombres_normalizados(PDO $db): array
+{
+    $nombres = [];
+
+    foreach ($db->query('SELECT nombre FROM tiendas')->fetchAll() as $r) {
+        $nombres[mb_strtolower(trim((string) $r['nombre']))] = true;
+    }
+
+    return $nombres;
+}
+
 function sistemas_todos(PDO $db, bool $soloActivos = false): array
 {
     $sql = 'SELECT id, nombre, activo FROM sistemas';
