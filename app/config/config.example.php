@@ -1,0 +1,22 @@
+<?php
+
+return [
+    'db' => [
+        'host' => '127.0.0.1',
+        'port' => 3306,
+        'name' => 'despligue_ngr',
+        'user' => 'root',
+        'pass' => '',
+        'charset' => 'utf8mb4',
+    ],
+    'app' => [
+        'nombre' => 'Control NGR',
+        'zona_horaria' => 'America/Lima',
+    ],
+    'glpi' => [
+        'activo' => false,
+        'url' => '',
+        'app_token' => '',
+        'user_token' => '',
+    ],
+];
