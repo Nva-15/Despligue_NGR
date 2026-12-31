@@ -37,3 +37,5 @@ try {
 }
 
 migraciones_ejecutar($db, __DIR__ . '/migraciones');
+
+tiendas_reactivar_vencidas($db);

@@ -37,8 +37,9 @@ Más adelante el login usará los usuarios y perfiles de **GLPI**:
 - **F2 — Conexiones (lista):** catálogos de proveedores y tipos de conexión;
   conexiones por tienda (proveedor + tipo + CID/número de chip); migraciones
   automáticas; renombrado a Despliegues NGR.
-- **F3 — Estado y mantenimiento:** activo / inactivo / mantenimiento con fecha y
-  observación; reactivación automática al vencer.
+- **F3 — Estado y mantenimiento (lista):** cambio rápido de estado, mantenimiento
+  con fecha y observación, reactivación automática al vencer, panel de inicio con
+  las tiendas en mantenimiento.
 - **F4 — Accesos y vistas:** login con GLPI y permisos por perfil; vista por marcas
   (con logo y filtros) y panel de detalles con copiar; importación de tiendas
   (CSV y/o API de GLPI); exportar; auditoría.

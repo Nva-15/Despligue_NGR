@@ -121,6 +121,7 @@ ob_start();
                         </td>
                         <td>
                             <div class="flex items-center justify-end gap-1">
+                                <a href="tienda-estado.php?id=<?= $t['id'] ?>" class="btn-icon accion-ver" title="Cambiar estado"><i class="bi bi-toggles"></i></a>
                                 <a href="tienda-form.php?id=<?= $t['id'] ?>" class="btn-icon accion-editar" title="Editar"><i class="bi bi-pencil-square"></i></a>
                                 <form method="post" action="tienda-eliminar.php" onsubmit="return confirm('¿Eliminar la tienda <?= e(addslashes($t['nombre'])) ?>?');" class="inline">
                                     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">

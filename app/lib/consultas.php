@@ -173,6 +173,38 @@ function tienda_eliminar(PDO $db, int $id): void
     $db->prepare('DELETE FROM tiendas WHERE id = ?')->execute([$id]);
 }
 
+function tiendas_reactivar_vencidas(PDO $db): int
+{
+    $stmt = $db->query(
+        "UPDATE tiendas
+         SET estado = 'activo', mantenimiento_hasta = NULL, observacion_mantenimiento = NULL
+         WHERE estado = 'mantenimiento'
+           AND mantenimiento_hasta IS NOT NULL
+           AND mantenimiento_hasta < CURDATE()"
+    );
+
+    return $stmt->rowCount();
+}
+
+function tienda_cambiar_estado(PDO $db, int $id, string $estado, ?string $hasta, ?string $obs): void
+{
+    $db->prepare(
+        'UPDATE tiendas SET estado = ?, mantenimiento_hasta = ?, observacion_mantenimiento = ? WHERE id = ?'
+    )->execute([$estado, $hasta, $obs, $id]);
+}
+
+function tiendas_en_mantenimiento(PDO $db): array
+{
+    return $db->query(
+        "SELECT t.id, t.nombre, t.mantenimiento_hasta, t.observacion_mantenimiento,
+                m.nombre AS marca_nombre, m.color AS marca_color
+         FROM tiendas t
+         LEFT JOIN marcas m ON m.id = t.marca_id
+         WHERE t.estado = 'mantenimiento'
+         ORDER BY t.mantenimiento_hasta IS NULL, t.mantenimiento_hasta"
+    )->fetchAll();
+}
+
 function proveedores_todos(PDO $db, bool $soloActivos = false): array
 {
     $sql = 'SELECT id, nombre, activo FROM proveedores';
