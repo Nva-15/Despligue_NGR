@@ -749,3 +749,11 @@ button.org-foto:hover .org-foto-lupa { opacity: 1; }
   .menu-item:hover, .menu-item:focus-visible { transform: none; }
   .menu-item.menu-activo { animation: none; }
 }
+
+@utility chip-marca {
+  @apply inline-flex items-center gap-2 rounded-full border border-stone-200 bg-superficie px-3 py-1.5 text-sm font-medium text-stone-700 shadow-sm transition;
+}
+
+@utility chip-activo {
+  @apply border-vino-300 bg-vino-50 text-vino-800 shadow;
+}

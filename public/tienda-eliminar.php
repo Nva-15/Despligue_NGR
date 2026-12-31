@@ -1,7 +1,7 @@
 <?php
 
 require __DIR__ . '/../app/bootstrap.php';
-requerir_login();
+requerir_edicion();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_validar($_POST['csrf'] ?? null)) {
     $id = (int) ($_POST['id'] ?? 0);

@@ -41,6 +41,28 @@ npm install
 npm run build
 ```
 
+## Acceso con GLPI (opcional)
+El login funciona con el usuario local (admin). Para además permitir el ingreso
+con las cuentas de GLPI, en `app/config/config.php` completa la sección `glpi`:
+
+```php
+'glpi' => [
+    'activo'    => true,
+    'url'       => 'https://TU-GLPI/apirest.php',
+    'app_token' => 'EL_APP_TOKEN',
+],
+```
+
+Con eso, al iniciar sesión se valida primero contra GLPI (usuario y contraseña de
+GLPI) y, si no, contra el usuario local. El perfil de GLPI define el permiso según
+la tabla `roles_glpi_map`: Super-Admin y Admin editan; N1_Help y N2_Sop solo ven;
+Basico queda sin acceso. No se guarda ningún token en el repositorio.
+
+## Roles
+- **Edición** (admin / Super-Admin / Admin): todo el sistema.
+- **Solo ver** (N1_Help / N2_Sop): Inicio, Tiendas y Vista por marcas.
+
 ## Estado
-Fase F0 lista: conexión a MySQL, login por sesión y layout con el estilo NGR.
+F0 a F4 listas: BD y migraciones automáticas, login por sesión (local y GLPI),
+tiendas, conexiones, estado/mantenimiento, vista por marcas e importación CSV.
 El plan completo está en `PLAN.md`.

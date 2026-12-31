@@ -143,6 +143,21 @@ function tienda_obtener(PDO $db, int $id): ?array
     return $stmt->fetch() ?: null;
 }
 
+function tienda_con_nombres(PDO $db, int $id): ?array
+{
+    $stmt = $db->prepare(
+        'SELECT t.*, m.nombre AS marca_nombre, m.color AS marca_color, m.logo AS marca_logo,
+                s.nombre AS sistema_nombre
+         FROM tiendas t
+         LEFT JOIN marcas m ON m.id = t.marca_id
+         LEFT JOIN sistemas s ON s.id = t.sistema_id
+         WHERE t.id = ?'
+    );
+    $stmt->execute([$id]);
+
+    return $stmt->fetch() ?: null;
+}
+
 function tienda_guardar(PDO $db, array $d): int
 {
     $campos = [

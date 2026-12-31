@@ -33,7 +33,9 @@ ob_start();
         <h2 class="page-title">Tiendas</h2>
         <p class="page-subtitle"><?= $total ?> tienda<?= $total === 1 ? '' : 's' ?> registrada<?= $total === 1 ? '' : 's' ?></p>
     </div>
-    <a href="tienda-form.php" class="btn-primary"><i class="bi bi-plus-lg"></i> Nueva tienda</a>
+    <?php if (auth_puede_editar()): ?>
+        <a href="tienda-form.php" class="btn-primary"><i class="bi bi-plus-lg"></i> Nueva tienda</a>
+    <?php endif; ?>
 </div>
 
 <div class="card mb-4">
@@ -121,13 +123,16 @@ ob_start();
                         </td>
                         <td>
                             <div class="flex items-center justify-end gap-1">
-                                <a href="tienda-estado.php?id=<?= $t['id'] ?>" class="btn-icon accion-ver" title="Cambiar estado"><i class="bi bi-toggles"></i></a>
-                                <a href="tienda-form.php?id=<?= $t['id'] ?>" class="btn-icon accion-editar" title="Editar"><i class="bi bi-pencil-square"></i></a>
-                                <form method="post" action="tienda-eliminar.php" onsubmit="return confirm('¿Eliminar la tienda <?= e(addslashes($t['nombre'])) ?>?');" class="inline">
-                                    <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="id" value="<?= $t['id'] ?>">
-                                    <button type="submit" class="btn-icon accion-eliminar" title="Eliminar"><i class="bi bi-trash3"></i></button>
-                                </form>
+                                <a href="vista.php?ver=<?= $t['id'] ?>" class="btn-icon accion-ver" title="Ver detalles"><i class="bi bi-eye"></i></a>
+                                <?php if (auth_puede_editar()): ?>
+                                    <a href="tienda-estado.php?id=<?= $t['id'] ?>" class="btn-icon" title="Cambiar estado"><i class="bi bi-toggles"></i></a>
+                                    <a href="tienda-form.php?id=<?= $t['id'] ?>" class="btn-icon accion-editar" title="Editar"><i class="bi bi-pencil-square"></i></a>
+                                    <form method="post" action="tienda-eliminar.php" onsubmit="return confirm('¿Eliminar la tienda <?= e(addslashes($t['nombre'])) ?>?');" class="inline">
+                                        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="id" value="<?= $t['id'] ?>">
+                                        <button type="submit" class="btn-icon accion-eliminar" title="Eliminar"><i class="bi bi-trash3"></i></button>
+                                    </form>
+                                <?php endif; ?>
                             </div>
                         </td>
                     </tr>

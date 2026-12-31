@@ -1,7 +1,7 @@
 <?php
 
 require __DIR__ . '/../app/bootstrap.php';
-requerir_login();
+requerir_edicion();
 
 $destino = 'tiendas.php';
 

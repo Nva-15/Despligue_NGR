@@ -40,11 +40,13 @@ Más adelante el login usará los usuarios y perfiles de **GLPI**:
 - **F3 — Estado y mantenimiento (lista):** cambio rápido de estado, mantenimiento
   con fecha y observación, reactivación automática al vencer, panel de inicio con
   las tiendas en mantenimiento.
-- **F4 — Accesos y vistas:** login con GLPI y permisos por perfil; vista por marcas
-  (con logo y filtros) y panel de detalles con copiar; importación de tiendas
-  (CSV y/o API de GLPI); exportar; auditoría.
+- **F4 — Accesos y vistas (lista):** permisos por rol (edición vs solo ver);
+  login con GLPI por perfil (adaptador listo, pendiente de probar con datos reales);
+  vista por marcas con filtros y panel de detalles con copiar; importación de
+  tiendas por CSV.
+  - Pendiente / siguiente: exportar, auditoría, importación por API de GLPI.
 
 ## Pendientes por confirmar
-- Rol **Basico**: sin acceso o solo ver.
+- Rol **Basico**: sin acceso o solo ver (hoy mapeado a "sin acceso").
 - Logos oficiales de cada marca (se colocan en `public/assets/marcas/`).
-- Datos de GLPI para la conexión (URL, App-Token, token de usuario) cuando toque F4.
+- Datos de GLPI para la conexión (URL, App-Token) para activarlo y probarlo.

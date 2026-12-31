@@ -32,19 +32,27 @@ $activo = $activo ?? '';
             <a href="tiendas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'tiendas' ? 'menu-activo' : '' ?>">
                 <i class="menu-icono bi bi-shop"></i><span class="menu-texto">Tiendas</span>
             </a>
-            <p class="menu-titulo-grupo px-3 pb-1 pt-4 text-[0.65rem] font-semibold uppercase tracking-wide text-stone-500">Catálogos</p>
-            <a href="marcas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'marcas' ? 'menu-activo' : '' ?>">
-                <i class="menu-icono bi bi-tags"></i><span class="menu-texto">Marcas</span>
+            <a href="vista.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'vista' ? 'menu-activo' : '' ?>">
+                <i class="menu-icono bi bi-grid"></i><span class="menu-texto">Vista por marcas</span>
             </a>
-            <a href="sistemas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'sistemas' ? 'menu-activo' : '' ?>">
-                <i class="menu-icono bi bi-pc-display"></i><span class="menu-texto">Sistemas</span>
-            </a>
-            <a href="proveedores.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'proveedores' ? 'menu-activo' : '' ?>">
-                <i class="menu-icono bi bi-building"></i><span class="menu-texto">Proveedores</span>
-            </a>
-            <a href="tipos.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'tipos' ? 'menu-activo' : '' ?>">
-                <i class="menu-icono bi bi-ethernet"></i><span class="menu-texto">Tipos de conexión</span>
-            </a>
+            <?php if (auth_puede_editar()): ?>
+                <a href="importar.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'importar' ? 'menu-activo' : '' ?>">
+                    <i class="menu-icono bi bi-upload"></i><span class="menu-texto">Importar</span>
+                </a>
+                <p class="menu-titulo-grupo px-3 pb-1 pt-4 text-[0.65rem] font-semibold uppercase tracking-wide text-stone-500">Catálogos</p>
+                <a href="marcas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'marcas' ? 'menu-activo' : '' ?>">
+                    <i class="menu-icono bi bi-tags"></i><span class="menu-texto">Marcas</span>
+                </a>
+                <a href="sistemas.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'sistemas' ? 'menu-activo' : '' ?>">
+                    <i class="menu-icono bi bi-pc-display"></i><span class="menu-texto">Sistemas</span>
+                </a>
+                <a href="proveedores.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'proveedores' ? 'menu-activo' : '' ?>">
+                    <i class="menu-icono bi bi-building"></i><span class="menu-texto">Proveedores</span>
+                </a>
+                <a href="tipos.php" class="menu-item flex items-center gap-3 rounded-lg px-3 py-2 text-sm <?= $activo === 'tipos' ? 'menu-activo' : '' ?>">
+                    <i class="menu-icono bi bi-ethernet"></i><span class="menu-texto">Tipos de conexión</span>
+                </a>
+            <?php endif; ?>
         </nav>
         <div class="menu-usuario flex items-center gap-3 border-t border-white/10 p-4">
             <span class="avatar size-9 text-sm"><?= e(iniciales($u['nombre'])) ?></span>

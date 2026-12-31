@@ -22,9 +22,44 @@ function auth_login(PDO $db, string $usuario, string $clave): bool
 
     session_regenerate_id(true);
     unset($u['password_hash']);
+    $u['permisos'] = $u['rol'] === 'admin' ? 'admin' : 'ver';
     $_SESSION['usuario'] = $u;
 
     return true;
+}
+
+function auth_login_combinado(array $config, PDO $db, string $usuario, string $clave): bool
+{
+    $glpi = glpi_login($config['glpi'] ?? [], $db, $usuario, $clave);
+
+    if ($glpi) {
+        session_regenerate_id(true);
+        $_SESSION['usuario'] = $glpi;
+
+        return true;
+    }
+
+    return auth_login($db, $usuario, $clave);
+}
+
+function auth_permisos(): string
+{
+    return $_SESSION['usuario']['permisos'] ?? 'ver';
+}
+
+function auth_puede_editar(): bool
+{
+    return auth_permisos() === 'admin';
+}
+
+function requerir_edicion(): void
+{
+    requerir_login();
+
+    if (!auth_puede_editar()) {
+        flash('No tiene permisos para esa acción.', 'warning');
+        redirigir('index.php');
+    }
 }
 
 function auth_logout(): void

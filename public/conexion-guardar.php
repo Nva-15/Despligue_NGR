@@ -1,7 +1,7 @@
 <?php
 
 require __DIR__ . '/../app/bootstrap.php';
-requerir_login();
+requerir_edicion();
 
 $tiendaId = (int) ($_GET['tienda'] ?? 0);
 $tienda = $tiendaId ? tienda_obtener($db, $tiendaId) : null;
