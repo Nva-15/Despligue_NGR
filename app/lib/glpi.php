@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-function glpi_http(string $url, array $cabeceras): array
+function glpi_http(string $url, array $cabeceras, string $metodo = 'GET', ?string $cuerpoEnvio = null): array
 {
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
@@ -11,7 +11,11 @@ function glpi_http(string $url, array $cabeceras): array
             CURLOPT_HTTPHEADER => $cabeceras,
             CURLOPT_TIMEOUT => 8,
             CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_CUSTOMREQUEST => $metodo,
         ]);
+        if ($cuerpoEnvio !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $cuerpoEnvio);
+        }
         $cuerpo = curl_exec($ch);
         $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = $cuerpo === false ? curl_error($ch) : null;
@@ -20,9 +24,11 @@ function glpi_http(string $url, array $cabeceras): array
         return ['codigo' => $codigo, 'cuerpo' => $cuerpo === false ? null : $cuerpo, 'error' => $error];
     }
 
-    $contexto = stream_context_create([
-        'http' => ['method' => 'GET', 'header' => implode("\r\n", $cabeceras), 'timeout' => 8, 'ignore_errors' => true],
-    ]);
+    $opciones = ['method' => $metodo, 'header' => implode("\r\n", $cabeceras), 'timeout' => 8, 'ignore_errors' => true];
+    if ($cuerpoEnvio !== null) {
+        $opciones['content'] = $cuerpoEnvio;
+    }
+    $contexto = stream_context_create(['http' => $opciones]);
     $cuerpo = @file_get_contents($url, false, $contexto);
     $codigo = 0;
 
@@ -304,7 +310,8 @@ function glpi_muestra(array $cfg, string $itemtype, int $limite = 10): array
 
     $base = glpi_base($cfg['url']);
     $cab = glpi_cabeceras($cfg, ['Session-Token: ' . $s['sesion']]);
-    $url = $base . '/' . rawurlencode($itemtype) . '?range=0-' . max(0, $limite - 1) . '&expand_dropdowns=true';
+    glpi_http($base . '/changeActiveEntities', $cab, 'POST', json_encode(['entities_id' => 'all', 'is_recursive' => true]));
+    $url = $base . '/' . rawurlencode($itemtype) . '?range=0-' . max(0, $limite - 1) . '&expand_dropdowns=true&is_recursive=true';
     $r = glpi_http($url, $cab);
     glpi_peticion($base . '/killSession', $cab);
 
