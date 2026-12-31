@@ -12,6 +12,7 @@ return [
     'app' => [
         'nombre' => 'Despliegues NGR',
         'zona_horaria' => 'America/Lima',
+        'clave' => '',
     ],
     'glpi' => [
         'activo' => false,

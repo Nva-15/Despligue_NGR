@@ -222,6 +222,64 @@ function tienda_eliminar(PDO $db, int $id): void
     $db->prepare('DELETE FROM tiendas WHERE id = ?')->execute([$id]);
 }
 
+function credenciales_obtener(PDO $db, int $tiendaId): array
+{
+    $stmt = $db->prepare('SELECT * FROM tienda_credenciales WHERE tienda_id = ?');
+    $stmt->execute([$tiendaId]);
+
+    return $stmt->fetch() ?: [];
+}
+
+function credenciales_guardar(PDO $db, int $tiendaId, array $d, string $clave): void
+{
+    $actual = credenciales_obtener($db, $tiendaId);
+
+    $resolver = function (string $campo) use ($d, $actual, $clave): ?string {
+        if (!array_key_exists($campo, $d) || $d[$campo] === null) {
+            return $actual[$campo] ?? null;
+        }
+
+        return cripto_cifrar((string) $d[$campo], $clave);
+    };
+
+    $fila = [
+        'tienda_id' => $tiendaId,
+        'usuario_admin' => $d['usuario_admin'] ?? null,
+        'clave_admin' => $resolver('clave_admin'),
+        'usuario_caja' => $d['usuario_caja'] ?? null,
+        'clave_caja' => $resolver('clave_caja'),
+        'db_motor' => $d['db_motor'] ?? null,
+        'db_host' => $d['db_host'] ?? null,
+        'db_puerto' => $d['db_puerto'] ?? null,
+        'db_nombre' => $d['db_nombre'] ?? null,
+        'db_usuario' => $d['db_usuario'] ?? null,
+        'db_clave' => $resolver('db_clave'),
+    ];
+
+    $columnas = array_keys($fila);
+    $signos = implode(', ', array_fill(0, count($columnas), '?'));
+    $set = implode(', ', array_map(fn ($c) => "$c = VALUES($c)", array_slice($columnas, 1)));
+
+    $sql = 'INSERT INTO tienda_credenciales (' . implode(', ', $columnas) . ") VALUES ($signos) ON DUPLICATE KEY UPDATE $set";
+    $db->prepare($sql)->execute(array_values($fila));
+}
+
+function credenciales_descifradas(array $cred, string $clave): array
+{
+    return [
+        'usuario_admin' => $cred['usuario_admin'] ?? null,
+        'clave_admin' => cripto_descifrar($cred['clave_admin'] ?? null, $clave),
+        'usuario_caja' => $cred['usuario_caja'] ?? null,
+        'clave_caja' => cripto_descifrar($cred['clave_caja'] ?? null, $clave),
+        'db_motor' => $cred['db_motor'] ?? null,
+        'db_host' => $cred['db_host'] ?? null,
+        'db_puerto' => $cred['db_puerto'] ?? null,
+        'db_nombre' => $cred['db_nombre'] ?? null,
+        'db_usuario' => $cred['db_usuario'] ?? null,
+        'db_clave' => cripto_descifrar($cred['db_clave'] ?? null, $clave),
+    ];
+}
+
 function tiendas_reactivar_vencidas(PDO $db): int
 {
     $stmt = $db->query(

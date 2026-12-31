@@ -11,6 +11,7 @@ if ($id && !$tienda) {
     redirigir('tiendas.php');
 }
 
+$cred = $id ? credenciales_obtener($db, $id) : [];
 $marcas = marcas_todas($db, true);
 $sistemas = sistemas_todos($db, true);
 $proveedores = $id ? proveedores_todos($db, true) : [];
@@ -52,6 +53,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'El nombre de la tienda es obligatorio.';
         } else {
             $nuevoId = tienda_guardar($db, $d);
+
+            $clavePost = fn (string $c) => trim($_POST[$c] ?? '') !== '' ? trim($_POST[$c]) : null;
+            $motores = ['mysql', 'sqlsrv', 'pgsql', 'firebird'];
+            credenciales_guardar($db, $nuevoId, [
+                'usuario_admin' => $limpio('usuario_admin'),
+                'clave_admin' => $clavePost('clave_admin'),
+                'usuario_caja' => $limpio('usuario_caja'),
+                'clave_caja' => $clavePost('clave_caja'),
+                'db_motor' => in_array($_POST['db_motor'] ?? '', $motores, true) ? $_POST['db_motor'] : null,
+                'db_host' => $limpio('db_host'),
+                'db_puerto' => trim($_POST['db_puerto'] ?? '') !== '' ? (int) $_POST['db_puerto'] : null,
+                'db_nombre' => $limpio('db_nombre'),
+                'db_usuario' => $limpio('db_usuario'),
+                'db_clave' => $clavePost('db_clave'),
+            ], $config['cripto_clave']);
+
             flash($id ? 'Tienda actualizada.' : 'Tienda creada.', 'success');
             redirigir('tiendas.php');
         }
@@ -150,6 +167,80 @@ ob_start();
             <div>
                 <label for="licencia_pixel" class="label">Licencia Pixel</label>
                 <input id="licencia_pixel" name="licencia_pixel" type="text" class="input" value="<?= $valor('licencia_pixel') ?>">
+            </div>
+        </div>
+    </div>
+
+    <?php $vc = fn (string $c) => e($_POST[$c] ?? $cred[$c] ?? ''); ?>
+    <?php $tieneClave = fn (string $c) => !empty($cred[$c]); ?>
+    <div class="card">
+        <div class="card-header"><h3 class="card-title"><i class="bi bi-shield-lock text-vino-700"></i> Accesos al equipo y base de datos</h3></div>
+        <div class="card-body space-y-5">
+            <div class="alert-info"><i class="bi bi-info-circle"></i><span>Usuarios y claves con los que el portal se conecta al equipo para desplegar archivos, correr scripts o consultas. Las contraseñas se guardan cifradas; deja el campo en blanco para conservar la actual.</span></div>
+
+            <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Usuario administrador del equipo</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="usuario_admin" class="label">Usuario administrador</label>
+                        <input id="usuario_admin" name="usuario_admin" type="text" class="input" autocomplete="off" value="<?= $vc('usuario_admin') ?>">
+                    </div>
+                    <div>
+                        <label for="clave_admin" class="label">Clave administrador <?= $tieneClave('clave_admin') ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                        <input id="clave_admin" name="clave_admin" type="password" class="input" autocomplete="new-password" placeholder="<?= $tieneClave('clave_admin') ? '••••••••' : '' ?>">
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Usuario de caja</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="usuario_caja" class="label">Usuario caja</label>
+                        <input id="usuario_caja" name="usuario_caja" type="text" class="input" autocomplete="off" value="<?= $vc('usuario_caja') ?>">
+                    </div>
+                    <div>
+                        <label for="clave_caja" class="label">Clave caja <?= $tieneClave('clave_caja') ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                        <input id="clave_caja" name="clave_caja" type="password" class="input" autocomplete="new-password" placeholder="<?= $tieneClave('clave_caja') ? '••••••••' : '' ?>">
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Base de datos del equipo</p>
+                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                        <label for="db_motor" class="label">Motor</label>
+                        <select id="db_motor" name="db_motor" class="select">
+                            <?php $motorActual = $_POST['db_motor'] ?? $cred['db_motor'] ?? ''; ?>
+                            <option value="">— Sin configurar —</option>
+                            <option value="mysql" <?= $motorActual === 'mysql' ? 'selected' : '' ?>>MySQL / MariaDB</option>
+                            <option value="sqlsrv" <?= $motorActual === 'sqlsrv' ? 'selected' : '' ?>>SQL Server</option>
+                            <option value="pgsql" <?= $motorActual === 'pgsql' ? 'selected' : '' ?>>PostgreSQL</option>
+                            <option value="firebird" <?= $motorActual === 'firebird' ? 'selected' : '' ?>>Firebird</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="db_host" class="label">Host (vacío = IP de la tienda)</label>
+                        <input id="db_host" name="db_host" type="text" class="input" value="<?= $vc('db_host') ?>" placeholder="<?= e($tienda['ip'] ?? '') ?>">
+                    </div>
+                    <div>
+                        <label for="db_puerto" class="label">Puerto</label>
+                        <input id="db_puerto" name="db_puerto" type="number" class="input" value="<?= $vc('db_puerto') ?>" placeholder="3306">
+                    </div>
+                    <div>
+                        <label for="db_nombre" class="label">Base de datos</label>
+                        <input id="db_nombre" name="db_nombre" type="text" class="input" value="<?= $vc('db_nombre') ?>">
+                    </div>
+                    <div>
+                        <label for="db_usuario" class="label">Usuario DB</label>
+                        <input id="db_usuario" name="db_usuario" type="text" class="input" autocomplete="off" value="<?= $vc('db_usuario') ?>">
+                    </div>
+                    <div>
+                        <label for="db_clave" class="label">Clave DB <?= $tieneClave('db_clave') ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                        <input id="db_clave" name="db_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $tieneClave('db_clave') ? '••••••••' : '' ?>">
+                    </div>
+                </div>
             </div>
         </div>
     </div>

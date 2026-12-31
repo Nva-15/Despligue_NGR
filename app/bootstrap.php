@@ -15,6 +15,7 @@ require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/helpers.php';
 require __DIR__ . '/lib/auth.php';
 require __DIR__ . '/lib/consultas.php';
+require __DIR__ . '/lib/cripto.php';
 require __DIR__ . '/lib/xlsx.php';
 require __DIR__ . '/lib/glpi.php';
 require __DIR__ . '/lib/migraciones.php';
@@ -43,3 +44,5 @@ migraciones_ejecutar($db, __DIR__ . '/migraciones');
 tiendas_reactivar_vencidas($db);
 
 $config['glpi'] = array_merge($config['glpi'] ?? [], config_glpi($db));
+
+$config['cripto_clave'] = cripto_clave($db, $config);
