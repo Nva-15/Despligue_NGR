@@ -179,7 +179,7 @@ ob_start();
 <div class="page-header">
     <div>
         <h2 class="page-title">Despliegue a equipos</h2>
-        <p class="page-subtitle">Copia de archivos, scripts .ps1/.bat y consultas SQL en las tiendas</p>
+        <p class="page-subtitle">Despliegue PixelPOS, reinicio de servicios, copia de archivos, scripts, consultas SQL y backup de tablas en las tiendas</p>
     </div>
 </div>
 

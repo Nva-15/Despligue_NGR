@@ -45,9 +45,16 @@ function despliegue_ps_remoto(string $ip, string $usuario, string $pass, array $
         . "try {\n"
         . "  \$sec = ConvertTo-SecureString \$env:DEPLOY_PWD -AsPlainText -Force\n"
         . "  \$cred = New-Object System.Management.Automation.PSCredential(\$env:DEPLOY_USER, \$sec)\n"
-        . "  \$s = New-PSSession -ComputerName \$env:DEPLOY_HOST -Credential \$cred -ErrorAction Stop\n";
+        . "  \$popt = New-PSSessionOption -OpenTimeout 30000 -OperationTimeout 120000 -CancelTimeout 5000\n"
+        . "  \$s = New-PSSession -ComputerName \$env:DEPLOY_HOST -Credential \$cred -SessionOption \$popt -ErrorAction Stop\n";
     $fin = "  Remove-PSSession \$s\n"
-        . "} catch { Write-Output (\"ERROR: \" + \$_.Exception.Message); exit 1 }\n";
+        . "} catch {\n"
+        . "  \$m = \$_.Exception.Message\n"
+        . "  \$h = ''\n"
+        . "  if (\$m -match 'WinRM|WSMan|cannot connect|no se puede|timeout|Tiempo de espera') { \$h = ' | Sugerencia: la tienda no responde por WinRM. Habilítelo con la acción \"Preparar WinRM\", confirme el puerto 5985 abierto y que la IP esté en TrustedHosts del servidor del portal.' }\n"
+        . "  Write-Output ('ERROR: ' + \$m + \$h)\n"
+        . "  exit 1\n"
+        . "}\n";
 
     $env = [
         'DEPLOY_PWD' => $pass,
