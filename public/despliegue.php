@@ -36,8 +36,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'La sesión expiró, intente nuevamente.';
     } else {
         $ids = array_values(array_filter(array_map('intval', (array) ($_POST['tiendas'] ?? []))));
-        $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql', 'winrm'], true) ? $_POST['accion'] : '';
+        $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql', 'winrm', 'pixelpos', 'servicios'], true) ? $_POST['accion'] : '';
         $cuenta = in_array($_POST['cuenta'] ?? 'auto', ['auto', 'admin', 'caja'], true) ? $_POST['cuenta'] : 'auto';
+        $modo = in_array($_POST['modo'] ?? 'winrm', ['winrm', 'tarea'], true) ? $_POST['modo'] : 'winrm';
         $usuarioSesion = auth_usuario();
 
         if (!$ids) {
@@ -70,6 +71,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $error = 'Suba un archivo .ps1/.bat o escriba el script.';
                 }
+            } elseif ($accion === 'pixelpos') {
+                if (empty($_FILES['archivo_pixelpos']['tmp_name']) || !is_uploaded_file($_FILES['archivo_pixelpos']['tmp_name'])) {
+                    $error = 'Suba el .zip con los componentes a desplegar.';
+                } elseif (strtolower(pathinfo($_FILES['archivo_pixelpos']['name'], PATHINFO_EXTENSION)) !== 'zip') {
+                    $error = 'El paquete de componentes debe ser un archivo .zip.';
+                } else {
+                    $ext = 'zip';
+                    $origenTmp = sys_get_temp_dir() . '/ngrpp_' . bin2hex(random_bytes(6)) . '.zip';
+                    move_uploaded_file($_FILES['archivo_pixelpos']['tmp_name'], $origenTmp);
+                }
             } elseif ($accion === 'sql' && trim($_POST['sql_texto'] ?? '') === '') {
                 $error = 'Escriba la consulta SQL.';
             }
@@ -86,6 +97,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'ext' => $ext,
                     'destino' => trim($_POST['destino'] ?? ''),
                     'sql' => trim($_POST['sql_texto'] ?? ''),
+                    'modo' => $modo,
+                    'forzar' => !empty($_POST['forzar']) ? 1 : 0,
                     'ids' => $ids,
                 ];
                 redirigir('despliegue.php?proceso=1');
@@ -175,6 +188,8 @@ ob_start();
     (function () {
         var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>, clave = 'ngr_deploy_' + <?= json_encode($job['token']) ?>;
         var tiendasJob = <?= json_encode($jobInfo, JSON_UNESCAPED_UNICODE) ?>;
+        var jobTipo = <?= json_encode($job['tipo']) ?>;
+        var timeoutMs = jobTipo === 'pixelpos' ? 960000 : (jobTipo === 'servicios' ? 300000 : 180000);
         var bar = document.getElementById('pBar'), hechasEl = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
@@ -309,7 +324,7 @@ ob_start();
                         if (ejecutando) rPag = 1;
                         var ctrl = new AbortController();
                         ctrls.push(ctrl);
-                        var to = setTimeout(function () { ctrl.abort(); }, 180000);
+                        var to = setTimeout(function () { ctrl.abort(); }, timeoutMs);
                         fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
                             .then(function (r) { clearTimeout(to); return r.json(); })
                             .then(function (r) { delete enProceso[i]; terminoUno(r); })
@@ -524,15 +539,31 @@ ob_start();
 
                 <div>
                     <label class="label">¿Qué deseas hacer?</label>
-                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                        <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="copiar" class="accent-vino-700" checked> <i class="bi bi-files"></i> Copiar archivo</label>
+                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="pixelpos" class="accent-vino-700" checked> <i class="bi bi-box-seam"></i> Desplegar PixelPOS</label>
+                        <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="servicios" class="accent-vino-700"> <i class="bi bi-arrow-repeat"></i> Reiniciar servicios</label>
+                        <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="copiar" class="accent-vino-700"> <i class="bi bi-files"></i> Copiar archivo</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="script" class="accent-vino-700"> <i class="bi bi-terminal"></i> Script .ps1/.bat</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="sql" class="accent-vino-700"> <i class="bi bi-database"></i> Consulta SQL</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="winrm" class="accent-vino-700"> <i class="bi bi-pc-display"></i> Preparar WinRM</label>
                     </div>
                 </div>
 
-                <div data-panel="copiar" class="space-y-3">
+                <div data-panel="pixelpos" class="space-y-3">
+                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Despliega los componentes de <b>PixelPOS</b> en el server de cada tienda: cierra las apps en orden, <b>suelta el compartido D:\PixelPos</b> (desconecta las cajas), detiene servicios, respalda y reemplaza con <b>robocopy</b> (no borra lo demás), reconecta, <b>reabre las apps por su acceso directo del escritorio</b> (visibles, no en segundo plano) e inicia los servicios. Se adapta a server, módulo y PJ.</span></div>
+                    <div>
+                        <label for="archivo_pixelpos" class="label">Paquete de componentes (.zip)</label>
+                        <input id="archivo_pixelpos" name="archivo_pixelpos" type="file" accept=".zip" class="input">
+                        <p class="mt-1 text-xs text-stone-500">Se fusiona dentro de D:\PixelPos (incluye subcarpetas como Imagen_Talones). No borra lo que no venga en el .zip.</p>
+                    </div>
+                    <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="forzar" value="1" class="mt-0.5 accent-vino-700"> <span>Forzar la liberación del compartido reiniciando el servicio <b>Servidor</b> si algún archivo queda en uso (desconecta todas las cajas de golpe).</span></label>
+                </div>
+
+                <div data-panel="servicios" class="hidden space-y-3">
+                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Reinicia los servicios de PixelPOS en el server de cada tienda (<code>spooler, APILocalService, ASSA_Comanda, ASSA_Sovos, ASSA_KioskoNGR, Servicio_PJ</code>). El servicio que no exista en el equipo se omite, no cuenta como error.</span></div>
+                </div>
+
+                <div data-panel="copiar" class="hidden space-y-3">
                     <div>
                         <label for="archivo_copiar" class="label">Archivo a copiar</label>
                         <input id="archivo_copiar" name="archivo_copiar" type="file" class="input">
@@ -572,6 +603,14 @@ ob_start();
                 <div data-panel="winrm" class="hidden space-y-3">
                     <div class="alert-info"><i class="bi bi-info-circle"></i><span>Habilita PowerShell Remoting (WinRM) en las tiendas seleccionadas <b>de forma remota</b>, usando la cuenta administrador de los accesos globales por WMI/DCOM (no requiere que WinRM ya esté activo). Necesario solo una vez por equipo, antes de copiar archivos o correr scripts.</span></div>
                     <div class="alert-warning"><i class="bi bi-exclamation-triangle"></i><span>El servidor debe poder alcanzar el puerto 135 (WMI/DCOM) de cada tienda y tener bien configurada la clave de administrador. Después de prepararlas, recuerda confiar en sus IPs en el servidor (TrustedHosts).</span></div>
+                </div>
+
+                <div id="bloqueModo" class="hidden space-y-1">
+                    <label class="label">Modo de ejecución</label>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:gap-5">
+                        <label class="flex items-start gap-2 text-sm"><input type="radio" name="modo" value="winrm" class="mt-0.5 accent-vino-700" checked> <span><b>WinRM directo</b> · más rápido; corre en memoria, sin dejar el script en la tienda.</span></label>
+                        <label class="flex items-start gap-2 text-sm"><input type="radio" name="modo" value="tarea" class="mt-0.5 accent-vino-700"> <span><b>Tarea local</b> · el portal deja el paquete y lo corre como tarea local; suele ser más tolerante con el antivirus.</span></label>
+                    </div>
                 </div>
 
                 <div class="flex justify-end">
@@ -747,10 +786,12 @@ ob_start();
         actualizar();
         render();
 
-        var paneles = { copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]'), winrm: document.querySelector('[data-panel=winrm]') };
+        var paneles = { pixelpos: document.querySelector('[data-panel=pixelpos]'), servicios: document.querySelector('[data-panel=servicios]'), copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]'), winrm: document.querySelector('[data-panel=winrm]') };
+        var bloqueModo = document.getElementById('bloqueModo');
         function pintar() {
             var v = document.querySelector('input[name=accion]:checked').value;
             Object.keys(paneles).forEach(function (k) { paneles[k].classList.toggle('hidden', k !== v); });
+            bloqueModo.classList.toggle('hidden', v !== 'pixelpos' && v !== 'servicios');
         }
         document.querySelectorAll('input[name=accion]').forEach(function (r) { r.addEventListener('change', pintar); });
         pintar();
@@ -759,7 +800,7 @@ ob_start();
             var n = seleccionables.filter(function (r) { return r.cb.checked; }).length;
             if (n === 0) { e.preventDefault(); alert('Selecciona al menos una tienda.'); return; }
             var v = document.querySelector('input[name=accion]:checked').value;
-            var nombres = { copiar: 'Copiar archivo', script: 'Script .ps1/.bat', sql: 'Consulta SQL', winrm: 'Preparar WinRM' };
+            var nombres = { pixelpos: 'Desplegar PixelPOS', servicios: 'Reiniciar servicios', copiar: 'Copiar archivo', script: 'Script .ps1/.bat', sql: 'Consulta SQL', winrm: 'Preparar WinRM' };
             if (!confirm('Vas a ejecutar "' + (nombres[v] || v) + '" en ' + n + ' tienda(s). ¿Continuar?')) { e.preventDefault(); }
         });
     })();

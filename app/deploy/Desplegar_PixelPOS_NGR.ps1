@@ -13,13 +13,13 @@
 #   6. Reabrir apps por su ACCESO DIRECTO del escritorio, en orden, visibles.
 #   7. Iniciar servicios.
 #
-#  -Rollback regresa al ultimo respaldo.
+#  -Rollback 1 regresa al ultimo respaldo. -Forzar 1 reinicia LanmanServer para soltar el compartido.
 #  Codigos de salida: 0 = OK | 1 = con avisos/errores | 2 = sin .zip / sin respaldo
 # ==========================================================
 param(
     [string]$Zip = '',
-    [switch]$Rollback,
-    [switch]$ForzarServidor
+    [int]$Rollback = 0,
+    [int]$Forzar = 0
 )
 
 # ---------------- CONFIGURACION ----------------
@@ -120,8 +120,8 @@ function Soltar-Compartido {
     }
 
     # 3) Garantia total (opcional): reiniciar el servicio Servidor -> desconecta todo
-    if ($ForzarServidor) {
-        Log '[smb] ForzarServidor: reiniciando servicio Servidor (LanmanServer)...'
+    if ($Forzar -ne 0) {
+        Log '[smb] Forzar: reiniciando servicio Servidor (LanmanServer)...'
         try { & net.exe stop server /y 2>&1 | Out-Null; Start-Sleep 2 } catch { Log "[smb] aviso al detener LanmanServer: $(Msg $_)" }
     }
     Start-Sleep -Seconds 2
@@ -198,7 +198,7 @@ function Reabrir-Apps {
 # ==========================================================
 #  ROLLBACK
 # ==========================================================
-if ($Rollback) {
+if ($Rollback -ne 0) {
     Log '==================== INICIO ROLLBACK ===================='
     Log ("Equipo: {0} | Destino: {1}" -f $env:COMPUTERNAME, $Destino)
     $punt = Join-Path $BackupRoot '_ultimo.txt'

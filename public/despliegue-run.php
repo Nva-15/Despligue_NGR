@@ -16,6 +16,8 @@ if (!$job) {
     exit;
 }
 
+@set_time_limit(($job['tipo'] ?? '') === 'pixelpos' ? 1000 : (($job['tipo'] ?? '') === 'servicios' ? 340 : 220));
+
 $limpiar = function () use ($job): void {
     if (!empty($job['origen']) && is_file($job['origen'])) {
         @unlink($job['origen']);

@@ -73,11 +73,61 @@ function despliegue_ps_remoto(string $ip, string $usuario, string $pass, array $
             $cuerpo = "  \$out = Invoke-Command -Session \$s -FilePath \$env:DEPLOY_SCRIPT\n"
                 . "  \$out | Out-String | Write-Output\n";
         }
+    } elseif (($accion['tipo'] ?? '') === 'paquete') {
+        $env['DEPLOY_SCRIPT'] = $accion['script'];
+        $modo = ($accion['modo'] ?? 'winrm') === 'tarea' ? 'tarea' : 'winrm';
+        $forzar = (int) ($accion['forzar'] ?? 0);
+        $zip = $accion['zip'] ?? null;
+
+        $copiaZip = '';
+        if ($zip) {
+            $env['DEPLOY_ZIP'] = $zip;
+            $copiaZip = "  \$zdir = 'D:\\Despliegues'\n"
+                . "  Invoke-Command -Session \$s -ScriptBlock { param(\$d) if (-not (Test-Path \$d)) { New-Item -ItemType Directory -Path \$d -Force | Out-Null } } -ArgumentList \$zdir\n"
+                . "  Copy-Item -Path \$env:DEPLOY_ZIP -Destination \$zdir -ToSession \$s -Force\n";
+        }
+
+        if ($modo === 'tarea') {
+            $env['DEPLOY_ARGS'] = $zip ? ('-Forzar ' . $forzar) : '';
+            $cuerpo = $copiaZip
+                . "  \$rem = 'C:\\Windows\\Temp\\ngr_run_' + [guid]::NewGuid().ToString('N') + '.ps1'\n"
+                . "  Copy-Item -Path \$env:DEPLOY_SCRIPT -Destination \$rem -ToSession \$s -Force\n"
+                . "  \$sb = {\n"
+                . "    param(\$script, \$args, \$limite)\n"
+                . "    \$tn = 'NGR_Despliegue'\n"
+                . "    schtasks /Delete /TN \$tn /F 2>\$null | Out-Null\n"
+                . "    \$tr = 'powershell -NoProfile -ExecutionPolicy Bypass -File \"' + \$script + '\" ' + \$args\n"
+                . "    schtasks /Create /TN \$tn /TR \$tr /SC ONCE /ST 00:00 /RU SYSTEM /RL HIGHEST /F | Out-Null\n"
+                . "    schtasks /Run /TN \$tn | Out-Null\n"
+                . "    \$fin = (Get-Date).AddSeconds(\$limite)\n"
+                . "    \$corriendo = \$true\n"
+                . "    while (\$corriendo -and (Get-Date) -lt \$fin) {\n"
+                . "      Start-Sleep -Seconds 5\n"
+                . "      \$q = (schtasks /Query /TN \$tn /FO LIST /V 2>\$null | Out-String)\n"
+                . "      if (\$q -notmatch 'Running' -and \$q -notmatch 'En ejecuci') { \$corriendo = \$false }\n"
+                . "    }\n"
+                . "    \$log = Get-ChildItem 'C:\\ProgramData\\DespliegueNGR' -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1\n"
+                . "    if (\$log) { \$txt = Get-Content -LiteralPath \$log.FullName -Raw } else { \$txt = '(tarea ejecutada; sin archivo de log)' }\n"
+                . "    schtasks /Delete /TN \$tn /F 2>\$null | Out-Null\n"
+                . "    Remove-Item -LiteralPath \$script -Force -ErrorAction SilentlyContinue\n"
+                . "    if (\$corriendo) { Write-Output 'ERROR: la tarea local no termino dentro del tiempo de espera.' }\n"
+                . "    \$txt\n"
+                . "  }\n"
+                . "  \$out = Invoke-Command -Session \$s -ScriptBlock \$sb -ArgumentList \$rem, \$env:DEPLOY_ARGS, $timeout\n"
+                . "  \$out | Out-String | Write-Output\n";
+        } else {
+            $argsPs = $zip ? " -ArgumentList '', 0, $forzar" : '';
+            $cuerpo = $copiaZip
+                . "  \$out = Invoke-Command -Session \$s -FilePath \$env:DEPLOY_SCRIPT$argsPs\n"
+                . "  \$out | Out-String | Write-Output\n";
+        }
     } else {
         return ['ok' => false, 'salida' => 'Acción no válida.'];
     }
 
-    return despliegue_correr_ps($base . $cuerpo . $fin, $env, $timeout);
+    $timeoutCorrer = ($accion['tipo'] ?? '') === 'paquete' ? $timeout + 60 : $timeout;
+
+    return despliegue_correr_ps($base . $cuerpo . $fin, $env, $timeoutCorrer);
 }
 
 function despliegue_ps_winrm(string $ip, string $usuario, string $pass, int $timeout = 120): array
@@ -276,18 +326,31 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
         return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => $r['mensaje'], 'columnas' => $r['columnas'] ?? [], 'filas' => $r['filas'] ?? [], 'salida' => $r['mensaje']];
     }
 
+    $deployDir = dirname(__DIR__) . '/deploy/';
+    $modo = ($job['modo'] ?? 'winrm') === 'tarea' ? 'tarea' : 'winrm';
+    $etqModo = $modo === 'tarea' ? 'tarea local' : 'WinRM';
+    $timeoutAcc = 90;
+
     if ($accion === 'copiar') {
         $acc = ['tipo' => 'copiar', 'origen' => $job['origen'], 'destino' => $job['destino']];
         $detalle = 'Copiar ' . basename((string) $job['origen']) . ' → ' . $job['destino'];
     } elseif ($accion === 'winrm') {
         $acc = ['tipo' => 'winrm'];
         $detalle = 'Habilitar WinRM (WMI/DCOM)';
+    } elseif ($accion === 'pixelpos') {
+        $acc = ['tipo' => 'paquete', 'script' => $deployDir . 'Desplegar_PixelPOS_NGR.ps1', 'modo' => $modo, 'zip' => $job['origen'], 'forzar' => (int) ($job['forzar'] ?? 0)];
+        $detalle = 'Desplegar PixelPOS (' . $etqModo . ') · ' . basename((string) $job['origen']);
+        $timeoutAcc = 900;
+    } elseif ($accion === 'servicios') {
+        $acc = ['tipo' => 'paquete', 'script' => $deployDir . 'Reiniciar_Servicios_NGR.ps1', 'modo' => $modo];
+        $detalle = 'Reiniciar servicios (' . $etqModo . ')';
+        $timeoutAcc = 240;
     } else {
         $acc = ['tipo' => 'script', 'archivo' => $job['origen'], 'ext' => $job['ext']];
         $detalle = 'Ejecutar script .' . $job['ext'];
     }
 
-    $cuenta = $accion === 'winrm' ? 'admin' : $job['cuenta'];
+    $cuenta = in_array($accion, ['winrm', 'pixelpos', 'servicios'], true) ? 'admin' : $job['cuenta'];
     $intentos = $cuenta === 'auto' ? ['admin', 'caja'] : [$cuenta];
     $r = ['ok' => false, 'salida' => 'No hay usuario/clave en los accesos globales.'];
     $usada = null;
@@ -301,7 +364,7 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
         $usada = $cta;
         $r = $accion === 'winrm'
             ? despliegue_ps_winrm((string) $t['ip'], (string) $usuario, (string) $pass)
-            : despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
+            : despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc, $timeoutAcc);
         if ($r['ok']) {
             break;
         }
