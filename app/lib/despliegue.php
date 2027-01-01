@@ -189,8 +189,9 @@ function despliegue_correr_ps(string $script, array $env, int $timeout = 90): ar
     }
     $runnerPs = $runner . '.ps1';
     rename($runner, $runnerPs);
+    $bom = "\xEF\xBB\xBF";
     $cabecera = "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\n\$OutputEncoding = [System.Text.Encoding]::UTF8\n";
-    file_put_contents($runnerPs, $cabecera . $script);
+    file_put_contents($runnerPs, $bom . $cabecera . $script);
 
     $desc = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
     $cmd = [$bin, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $runnerPs];
