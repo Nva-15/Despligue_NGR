@@ -327,27 +327,29 @@ ob_start();
             });
             return orden.length ? { orden: orden, est: est, resultado: resultado } : null;
         }
-        function tablaServicios(p) {
-            var badge = {
-                pendiente: ['En cola', 'bg-stone-100 text-stone-600'],
-                deteniendo: ['Deteniendo…', 'bg-amber-100 text-amber-700'],
-                detenido: ['Detenido', 'bg-stone-200 text-stone-700'],
-                iniciando: ['Iniciando…', 'bg-sky-100 text-sky-700'],
-                iniciado: ['Iniciado', 'bg-emerald-100 text-emerald-700'],
-                ok: ['En ejecución', 'bg-emerald-100 text-emerald-700'],
-                fallo: ['Falló', 'bg-red-100 text-red-700'],
-                omitido: ['No instalado', 'bg-stone-100 text-stone-400']
-            };
-            var h = '<div class="table-wrap max-h-80 overflow-auto"><table class="table text-xs w-full"><thead><tr><th class="text-left">Servicio</th><th class="text-left">Estado</th></tr></thead><tbody>';
-            var ordenados = p.orden.filter(function (s) { return p.est[s] !== 'omitido'; })
-                .concat(p.orden.filter(function (s) { return p.est[s] === 'omitido'; }));
-            ordenados.forEach(function (s) {
-                var b = badge[p.est[s]] || ['—', 'bg-stone-100 text-stone-500'];
-                h += '<tr><td class="whitespace-nowrap font-medium text-stone-700">' + esc(s) + '</td><td><span class="inline-flex rounded px-2 py-0.5 ' + b[1] + '">' + b[0] + '</span></td></tr>';
-            });
-            h += '</tbody></table></div>';
-            if (p.resultado) h += '<div class="px-3 py-1.5 text-xs text-stone-600"><i class="bi bi-check2-circle"></i> ' + esc(p.resultado) + '</div>';
+        function chipEstado(nombre, label, clase) {
+            return '<div class="flex items-center justify-between gap-2 border-b border-stone-100 py-0.5" style="min-width:0"><span class="truncate text-stone-700">' + esc(nombre) + '</span><span class="shrink-0 font-medium ' + clase + '">' + label + '</span></div>';
+        }
+        function gridEstados(items, resultado) {
+            var h = '<div class="px-3 py-2 text-xs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));column-gap:1.5rem">' + items.join('') + '</div>';
+            if (resultado) h += '<div class="px-3 pb-2 text-xs text-stone-600"><i class="bi bi-check2-circle text-emerald-700"></i> ' + esc(resultado) + '</div>';
             return h;
+        }
+        function tablaServicios(p) {
+            var est = {
+                pendiente: ['En cola', 'text-stone-500'],
+                deteniendo: ['Deteniendo…', 'text-amber-700'],
+                detenido: ['Detenido', 'text-stone-500'],
+                iniciando: ['Iniciando…', 'text-sky-700'],
+                iniciado: ['Iniciado', 'text-emerald-700'],
+                ok: ['En ejecución', 'text-emerald-700'],
+                fallo: ['Falló', 'text-red-700'],
+                omitido: ['No instalado', 'text-stone-400']
+            };
+            var orden = p.orden.filter(function (s) { return p.est[s] !== 'omitido'; })
+                .concat(p.orden.filter(function (s) { return p.est[s] === 'omitido'; }));
+            var items = orden.map(function (s) { var e = est[p.est[s]] || ['—', 'text-stone-400']; return chipEstado(s, e[0], e[1]); });
+            return gridEstados(items, p.resultado);
         }
         function parsePixelpos(txt) {
             if (!txt) return null;
@@ -379,19 +381,9 @@ ob_start();
             return { pasos: est, resultado: resultado };
         }
         function tablaPasos(p) {
-            var badge = {
-                pendiente: ['En cola', 'bg-stone-100 text-stone-600'],
-                activo: ['En curso…', 'bg-sky-100 text-sky-700'],
-                ok: ['Hecho', 'bg-emerald-100 text-emerald-700']
-            };
-            var h = '<div class="table-wrap max-h-80 overflow-auto"><table class="table text-xs w-full"><thead><tr><th class="text-left">Paso</th><th class="text-left">Estado</th></tr></thead><tbody>';
-            p.pasos.forEach(function (s, idx) {
-                var b = badge[s.estado];
-                h += '<tr><td class="whitespace-nowrap text-stone-700"><span class="text-stone-400 mr-1">' + (idx + 1) + '.</span>' + esc(s.nombre) + '</td><td><span class="inline-flex rounded px-2 py-0.5 ' + b[1] + '">' + b[0] + '</span></td></tr>';
-            });
-            h += '</tbody></table></div>';
-            if (p.resultado) h += '<div class="px-3 py-1.5 text-xs text-stone-600"><i class="bi bi-check2-circle"></i> ' + esc(p.resultado) + '</div>';
-            return h;
+            var est = { pendiente: ['En cola', 'text-stone-500'], activo: ['En curso…', 'text-sky-700'], ok: ['Hecho', 'text-emerald-700'] };
+            var items = p.pasos.map(function (s, idx) { var e = est[s.estado]; return chipEstado((idx + 1) + '. ' + s.nombre, e[0], e[1]); });
+            return gridEstados(items, p.resultado);
         }
         function tablaSeguimiento(txt) {
             if (jobTipo === 'servicios') { var p = parseServicios(txt); return p ? tablaServicios(p) : null; }
