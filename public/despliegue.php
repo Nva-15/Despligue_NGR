@@ -137,7 +137,14 @@ ob_start();
             <button type="button" id="btnReintentar" class="btn-secondary btn-sm hidden"><i class="bi bi-arrow-clockwise"></i> Reintentar errores (<span id="nErr2">0</span>)</button>
             <button type="button" id="btnExportar" class="btn-secondary btn-sm"><i class="bi bi-file-earmark-excel"></i> Exportar informe (Excel)</button>
         </div>
+        <div id="rFiltro" class="flex flex-wrap items-center gap-2 text-sm">
+            <span class="text-stone-500">Mostrar:</span>
+            <button type="button" data-f="todos" class="fBtn btn-primary btn-sm">Todos (<span id="fTodos">0</span>)</button>
+            <button type="button" data-f="ok" class="fBtn btn-secondary btn-sm">OK (<span id="fOk">0</span>)</button>
+            <button type="button" data-f="error" class="fBtn btn-secondary btn-sm">Con error (<span id="fErr">0</span>)</button>
+        </div>
         <div id="pLista" class="space-y-3"></div>
+        <p id="pVacio" class="hidden py-6 text-center text-sm text-stone-500">No hay resultados en este filtro.</p>
         <div id="rPagi" class="hidden items-center justify-between gap-2 text-sm">
             <button type="button" id="rPrev" class="btn-secondary btn-sm disabled:opacity-40"><i class="bi bi-chevron-left"></i> Anterior</button>
             <span class="text-stone-500">Página <span id="rActual">1</span> de <span id="rTotal">1</span></span>
@@ -152,11 +159,13 @@ ob_start();
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
         var selConc = document.getElementById('concurrencia');
-        var res = {}, ejecutando = false, rTam = 10, rPag = 1;
+        var fBtns = Array.prototype.slice.call(document.querySelectorAll('.fBtn')), fTodos = document.getElementById('fTodos'), fOk = document.getElementById('fOk'), fErr = document.getElementById('fErr'), pVacio = document.getElementById('pVacio');
+        var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos';
         function concurrencia() { return Math.max(1, parseInt(selConc && selConc.value, 10) || 5); }
 
         function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
         function ordenados() { return Object.keys(res).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return res[k]; }); }
+        function mostrados() { return ordenados().filter(function (r) { return fEstado === 'todos' || (fEstado === 'ok' ? r.ok : !r.ok); }); }
         function fallidos() { return Object.keys(res).map(Number).filter(function (k) { return !res[k].ok; }); }
         function pendientes() { var a = []; for (var i = 0; i < total; i++) { if (!(i in res)) a.push(i); } return a; }
 
@@ -201,13 +210,14 @@ ob_start();
             return nodo;
         }
         function renderLista() {
-            var arr = ordenados();
+            var arr = mostrados();
             var paginas = Math.max(1, Math.ceil(arr.length / rTam));
             if (rPag > paginas) rPag = paginas;
             if (rPag < 1) rPag = 1;
             var ini = (rPag - 1) * rTam;
             lista.innerHTML = '';
             arr.slice(ini, ini + rTam).forEach(function (r) { lista.appendChild(tarjetaNodo(r)); });
+            pVacio.classList.toggle('hidden', arr.length !== 0);
             rActual.textContent = rPag; rTotal.textContent = paginas;
             rPrev.disabled = rPag <= 1; rNext.disabled = rPag >= paginas;
             rPagi.classList.toggle('hidden', arr.length <= rTam);
@@ -219,6 +229,11 @@ ob_start();
             okc.textContent = ok; errc.textContent = err; hechasEl.textContent = arr.length;
             bar.style.width = Math.round(arr.length / total * 100) + '%';
             nErr2.textContent = err;
+            fTodos.textContent = arr.length; fOk.textContent = ok; fErr.textContent = err;
+            fBtns.forEach(function (bt) {
+                var act = bt.getAttribute('data-f') === fEstado;
+                bt.classList.toggle('btn-primary', act); bt.classList.toggle('btn-secondary', !act);
+            });
             btnReint.classList.toggle('hidden', !(err > 0 && !ejecutando));
             if (ejecutando) { estado.innerHTML = '<i class="bi bi-arrow-repeat"></i> Ejecutando…'; estado.className = 'font-medium text-stone-700'; }
             else if (pendientes().length) { estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa'; estado.className = 'font-medium text-amber-700'; }
@@ -231,7 +246,7 @@ ob_start();
             function terminoUno(r) {
                 activos--;
                 if (r && r.error) { cortado = true; estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; }
-                else if (r) { res[r.i] = r; if (ejecutando) rPag = Math.max(1, Math.ceil(ordenados().length / rTam)); }
+                else if (r) { res[r.i] = r; if (ejecutando) rPag = Math.max(1, Math.ceil(mostrados().length / rTam)); }
                 persistir(); renderLista(); pintar();
                 bombear();
             }
@@ -256,22 +271,24 @@ ob_start();
             correr(f.slice());
         }
         function exportar() {
-            var arr = ordenados();
-            if (!arr.length) return;
+            var arr = mostrados();
+            if (!arr.length) { alert('No hay resultados para exportar en este filtro.'); return; }
             var filas = arr.map(function (r) { return [r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()]; });
+            var sufijo = fEstado === 'ok' ? '_ok' : (fEstado === 'error' ? '_errores' : '');
             var fd = new FormData();
             fd.append('csrf', csrf);
             fd.append('datos', JSON.stringify({ encabezados: ['Tienda', 'IP', 'Estado', 'Mensaje'], filas: filas }));
             var o = btnExport.innerHTML; btnExport.disabled = true; btnExport.innerHTML = '<i class="bi bi-hourglass-split"></i> Generando…';
             fetch('despliegue-informe.php', { method: 'POST', body: fd }).then(function (r) { return r.blob(); }).then(function (blob) {
                 var url = URL.createObjectURL(blob), a = document.createElement('a');
-                a.href = url; a.download = 'despliegue_informe.xlsx'; document.body.appendChild(a); a.click();
+                a.href = url; a.download = 'despliegue_informe' + sufijo + '.xlsx'; document.body.appendChild(a); a.click();
                 document.body.removeChild(a); URL.revokeObjectURL(url);
             }).catch(function () { alert('No se pudo generar el informe.'); }).then(function () { btnExport.disabled = false; btnExport.innerHTML = o; });
         }
 
         rPrev.addEventListener('click', function () { if (rPag > 1) { rPag--; renderLista(); } });
         rNext.addEventListener('click', function () { rPag++; renderLista(); });
+        fBtns.forEach(function (bt) { bt.addEventListener('click', function () { fEstado = bt.getAttribute('data-f'); rPag = 1; renderLista(); pintar(); }); });
         btnReint.addEventListener('click', reintentar);
         btnExport.addEventListener('click', exportar);
         document.getElementById('btnVolver').addEventListener('click', function () {
