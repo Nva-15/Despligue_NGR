@@ -126,7 +126,12 @@ function despliegue_ps_remoto(string $ip, string $usuario, string $pass, array $
             $argsPs = $zip ? " -ArgumentList '', 0, $forzar" : '';
             $cuerpo = $copiaZip
                 . "  \$out = Invoke-Command -Session \$s -FilePath \$env:DEPLOY_SCRIPT$argsPs\n"
-                . "  \$log = Invoke-Command -Session \$s -ScriptBlock { Get-ChildItem 'C:\\ProgramData\\DespliegueNGR' -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath \$_.FullName -Raw } }\n"
+                . "  \$log = \$null\n"
+                . "  try {\n"
+                . "    \$s2 = New-PSSession -ComputerName \$env:DEPLOY_HOST -Credential \$cred -SessionOption \$popt -ErrorAction Stop\n"
+                . "    \$log = Invoke-Command -Session \$s2 -ScriptBlock { Get-ChildItem 'C:\\ProgramData\\DespliegueNGR' -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath \$_.FullName -Raw } }\n"
+                . "    Remove-PSSession \$s2\n"
+                . "  } catch {}\n"
                 . "  if (\$log) { \$log | Write-Output } else { \$out | Out-String | Write-Output }\n";
         }
     } else {
