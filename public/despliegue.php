@@ -111,7 +111,22 @@ ob_start();
     </div>
 </div>
 
-<?php if ($proceso): $total = count($job['ids']); ?>
+<?php if ($proceso): $total = count($job['ids']);
+    $jobInfo = [];
+    $ordenIds = array_map('intval', $job['ids']);
+    if ($ordenIds) {
+        $ph = implode(',', array_fill(0, count($ordenIds), '?'));
+        $stmtJob = $db->prepare("SELECT id, nombre, ip FROM tiendas WHERE id IN ($ph)");
+        $stmtJob->execute($ordenIds);
+        $porId = [];
+        foreach ($stmtJob->fetchAll() as $row) { $porId[(int) $row['id']] = $row; }
+        foreach ($ordenIds as $jid) {
+            $r = $porId[$jid] ?? null;
+            $jobInfo[] = ['tienda' => $r['nombre'] ?? ('Tienda #' . $jid), 'ip' => (string) ($r['ip'] ?? '')];
+        }
+    }
+?>
+<style>@keyframes ngrspin{to{transform:rotate(360deg)}}.ngr-spin{display:inline-block;animation:ngrspin 1s linear infinite}</style>
 <div class="card mb-4">
     <div class="card-header">
         <h3 class="card-title"><i class="bi bi-hourglass-split text-vino-700"></i> Proceso de despliegue</h3>
@@ -158,6 +173,7 @@ ob_start();
 <script>
     (function () {
         var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>, clave = 'ngr_deploy_' + <?= json_encode($job['token']) ?>;
+        var tiendasJob = <?= json_encode($jobInfo, JSON_UNESCAPED_UNICODE) ?>;
         var bar = document.getElementById('pBar'), hechasEl = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
@@ -167,12 +183,21 @@ ob_start();
         var autoTimer = null, autoStall = 0, ultimoPend = Infinity;
         var selConc = document.getElementById('concurrencia');
         var fBtns = Array.prototype.slice.call(document.querySelectorAll('.fBtn')), fTodos = document.getElementById('fTodos'), fOk = document.getElementById('fOk'), fErr = document.getElementById('fErr'), pVacio = document.getElementById('pVacio');
-        var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos', cancelado = false, ctrls = [];
+        var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos', cancelado = false, ctrls = [], enProceso = {};
         function concurrencia() { return Math.max(1, parseInt(selConc && selConc.value, 10) || 5); }
 
         function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
-        function ordenados() { return Object.keys(res).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return res[k]; }); }
+        function ordenados() { return Object.keys(res).map(Number).sort(function (a, b) { return b - a; }).map(function (k) { return res[k]; }); }
         function mostrados() { return ordenados().filter(function (r) { return fEstado === 'todos' || (fEstado === 'ok' ? r.ok : !r.ok); }); }
+        function enProcesoLista() { return Object.keys(enProceso).map(Number).sort(function (a, b) { return b - a; }); }
+        function listaItems() {
+            var items = [];
+            if (fEstado !== 'error') {
+                enProcesoLista().forEach(function (i) { items.push({ __proc: true, i: i }); });
+            }
+            mostrados().forEach(function (r) { items.push(r); });
+            return items;
+        }
         function fallidos() { return Object.keys(res).map(Number).filter(function (k) { return !res[k].ok; }); }
         function pendientes() { var a = []; for (var i = 0; i < total; i++) { if (!(i in res)) a.push(i); } return a; }
 
@@ -216,14 +241,19 @@ ob_start();
             nodo.querySelector('.btnCopiar').addEventListener('click', function () { copiar(textoCopia(r), this); });
             return nodo;
         }
+        function tarjetaProceso(i) {
+            var t = tiendasJob[i] || {};
+            var html = '<div class="rounded-lg border border-amber-200 overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50"><span class="font-medium text-stone-800">' + esc(t.tienda || ('Tienda #' + (i + 1))) + ' <span class="text-xs text-stone-500">' + esc(t.ip || 's/IP') + '</span></span><span class="badge-amber inline-flex items-center gap-1"><i class="bi bi-arrow-repeat ngr-spin"></i> Procesando…</span></div><div class="px-3 py-2 text-xs text-stone-500">Conectando al equipo, espera la respuesta…</div></div>';
+            var div = document.createElement('div'); div.innerHTML = html; return div.firstChild;
+        }
         function renderLista() {
-            var arr = mostrados();
+            var arr = listaItems();
             var paginas = Math.max(1, Math.ceil(arr.length / rTam));
             if (rPag > paginas) rPag = paginas;
             if (rPag < 1) rPag = 1;
             var ini = (rPag - 1) * rTam;
             lista.innerHTML = '';
-            arr.slice(ini, ini + rTam).forEach(function (r) { lista.appendChild(tarjetaNodo(r)); });
+            arr.slice(ini, ini + rTam).forEach(function (r) { lista.appendChild(r.__proc ? tarjetaProceso(r.i) : tarjetaNodo(r)); });
             pVacio.classList.toggle('hidden', arr.length !== 0);
             rActual.textContent = rPag; rTotal.textContent = paginas;
             rPrev.disabled = rPag <= 1; rNext.disabled = rPag >= paginas;
@@ -246,7 +276,7 @@ ob_start();
                 bt.classList.toggle('btn-primary', act); bt.classList.toggle('btn-secondary', !act);
             });
             btnReint.classList.toggle('hidden', !(err > 0 && !ejecutando));
-            if (ejecutando) { estado.innerHTML = '<i class="bi bi-arrow-repeat"></i> Ejecutando…'; estado.className = 'font-medium text-stone-700'; }
+            if (ejecutando) { var enCurso = enProcesoLista().length; estado.innerHTML = '<i class="bi bi-arrow-repeat ngr-spin"></i> Ejecutando… (' + enCurso + ' en curso · ' + Math.max(0, pend - enCurso) + ' en cola)'; estado.className = 'font-medium text-stone-700'; }
             else if (cancelado && pend > 0) { estado.innerHTML = '<i class="bi bi-stop-circle"></i> Cancelado · ' + pend + ' pendiente(s)'; estado.className = 'font-medium text-red-700'; }
             else if (pend) { estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa'; estado.className = 'font-medium text-amber-700'; }
             else if (err > 0) { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado con ' + err + ' error(es)'; estado.className = 'font-medium text-amber-700'; }
@@ -258,7 +288,7 @@ ob_start();
             function terminoUno(r) {
                 activos--;
                 if (r && r.error) { cortado = true; estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; }
-                else if (r && typeof r.i !== 'undefined') { res[r.i] = r; if (ejecutando) rPag = Math.max(1, Math.ceil(mostrados().length / rTam)); }
+                else if (r && typeof r.i !== 'undefined') { res[r.i] = r; if (ejecutando) rPag = 1; }
                 persistir(); renderLista(); pintar();
                 bombear();
             }
@@ -271,15 +301,20 @@ ob_start();
                 if (cortado || cancelado) { if (activos === 0) { ejecutando = false; pintar(); } return; }
                 if (!cola.length) { if (activos === 0) { ejecutando = false; persistir(); pintar(); programarAuto(); } return; }
                 while (!cortado && !cancelado && cola.length && activos < concurrencia()) {
-                    var i = cola.shift(); activos++;
-                    var ctrl = new AbortController();
-                    ctrls.push(ctrl);
-                    var to = setTimeout(function () { ctrl.abort(); }, 180000);
-                    fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
-                        .then(function (r) { clearTimeout(to); return r.json(); })
-                        .then(terminoUno)
-                        .catch(function () { clearTimeout(to); fallo(); });
+                    (function (i) {
+                        activos++;
+                        enProceso[i] = true;
+                        if (ejecutando) rPag = 1;
+                        var ctrl = new AbortController();
+                        ctrls.push(ctrl);
+                        var to = setTimeout(function () { ctrl.abort(); }, 180000);
+                        fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
+                            .then(function (r) { clearTimeout(to); return r.json(); })
+                            .then(function (r) { delete enProceso[i]; terminoUno(r); })
+                            .catch(function () { clearTimeout(to); delete enProceso[i]; fallo(); });
+                    })(cola.shift());
                 }
+                renderLista(); pintar();
             }
             bombear();
         }
