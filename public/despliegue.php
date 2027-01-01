@@ -5,7 +5,7 @@ requerir_edicion();
 
 $marcas = marcas_todas($db, true);
 $filtroMarca = (int) ($_GET['marca'] ?? 0) ?: null;
-$tiendas = tiendas_listar($db, ['marca' => $filtroMarca], 1000, 0);
+$tiendas = tiendas_listar($db, ['marca' => null], 2000, 0);
 $gdb = config_db_obtener($db, $config['cripto_clave']);
 $error = null;
 
@@ -851,7 +851,7 @@ ob_start();
         <div class="card lg:col-span-2">
             <div class="card-header">
                 <h3 class="card-title"><i class="bi bi-shop text-vino-700"></i> Tiendas</h3>
-                <select class="select w-auto py-1.5" onchange="window.location = 'despliegue.php' + (this.value ? ('?marca=' + this.value) : '')">
+                <select id="filtroMarca" class="select w-auto py-1.5">
                     <option value="">Todas las marcas</option>
                     <?php foreach ($marcas as $m): ?>
                         <option value="<?= $m['id'] ?>" <?= (string) $filtroMarca === (string) $m['id'] ? 'selected' : '' ?>><?= e($m['nombre']) ?></option>
@@ -891,7 +891,7 @@ ob_start();
                     <p class="p-4 text-sm text-stone-500">No hay tiendas.</p>
                 <?php endif; ?>
                 <?php foreach ($tiendas as $t): ?>
-                    <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-stone-50" data-sistema="<?= e((string) $t['sistema_nombre']) ?>">
+                    <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-stone-50" data-sistema="<?= e((string) $t['sistema_nombre']) ?>" data-marca="<?= (int) $t['marca_id'] ?>">
                         <input type="checkbox" name="tiendas[]" value="<?= $t['id'] ?>" class="chk-tienda h-4 w-4 accent-vino-700" <?= $t['ip'] ? '' : 'disabled title="Sin IP"' ?>>
                         <span class="font-medium text-stone-800"><?= e($t['nombre']) ?></span>
                         <?php if ($t['sistema_nombre']): ?><span class="badge-gray text-[10px]"><?= e((string) $t['sistema_nombre']) ?></span><?php endif; ?>
@@ -1030,7 +1030,7 @@ $estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 
 
     (function () {
         var registros = Array.prototype.slice.call(document.querySelectorAll('#listaTiendas label')).map(function (lab) {
-            return { lab: lab, cb: lab.querySelector('.chk-tienda'), texto: lab.textContent.toLowerCase(), sistema: (lab.getAttribute('data-sistema') || '').toLowerCase() };
+            return { lab: lab, cb: lab.querySelector('.chk-tienda'), texto: lab.textContent.toLowerCase(), sistema: (lab.getAttribute('data-sistema') || '').toLowerCase(), marca: (lab.getAttribute('data-marca') || '') };
         }).filter(function (r) { return r.cb; });
         var seleccionables = registros.filter(function (r) { return !r.cb.disabled; });
         var btnMarcar = document.getElementById('btnMarcar'), btnQuitar = document.getElementById('btnQuitar');
@@ -1038,19 +1038,21 @@ $estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 
         var visc = document.getElementById('conteoVis');
         var busca = document.getElementById('buscaTienda');
         var filtroSistema = document.getElementById('filtroSistema');
+        var filtroMarca = document.getElementById('filtroMarca');
         var soloSel = document.getElementById('soloSel');
         var sinRes = document.getElementById('sinResultados');
         var pgPrev = document.getElementById('pgPrev'), pgNext = document.getElementById('pgNext'), pgActual = document.getElementById('pgActual'), pgTotal = document.getElementById('pgTotal');
-        var tam = 20, pagina = 1, q = '', sis = '';
+        var tam = 20, pagina = 1, q = '', sis = '', mar = filtroMarca ? filtroMarca.value : '';
 
         function coincideSistema(r) {
             if (sis === '') return true;
             if (sis === '__sin__') return r.sistema === '';
             return r.sistema === sis;
         }
+        function coincideMarca(r) { return mar === '' || r.marca === mar; }
         function filtrados() {
             return registros.filter(function (r) {
-                return (q === '' || r.texto.indexOf(q) !== -1) && coincideSistema(r);
+                return (q === '' || r.texto.indexOf(q) !== -1) && coincideSistema(r) && coincideMarca(r);
             });
         }
         function filtradosSel() { return filtrados().filter(function (r) { return !r.cb.disabled; }); }
@@ -1076,6 +1078,7 @@ $estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 
         seleccionables.forEach(function (r) { r.cb.addEventListener('change', function () { actualizar(); if (soloSel && soloSel.checked) render(); }); });
         if (busca) busca.addEventListener('input', function () { q = busca.value.trim().toLowerCase(); pagina = 1; render(); });
         if (filtroSistema) filtroSistema.addEventListener('change', function () { sis = filtroSistema.value.toLowerCase(); pagina = 1; render(); });
+        if (filtroMarca) filtroMarca.addEventListener('change', function () { mar = filtroMarca.value; pagina = 1; render(); });
         if (soloSel) soloSel.addEventListener('change', function () { pagina = 1; render(); });
         if (pgPrev) pgPrev.addEventListener('click', function () { if (pagina > 1) { pagina--; render(); } });
         if (pgNext) pgNext.addEventListener('click', function () { pagina++; render(); });
