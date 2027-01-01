@@ -133,6 +133,7 @@ ob_start();
                     <option value="20">20 en 20</option>
                 </select>
             </label>
+            <label class="flex items-center gap-2 text-sm text-stone-600"><input type="checkbox" id="autoReanudar" class="h-4 w-4 rounded border-stone-300" checked> Reanudar automáticamente</label>
             <span class="flex-1"></span>
             <button type="button" id="btnCancelar" class="btn-sm hidden rounded-lg border border-red-300 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50"><i class="bi bi-stop-circle"></i> Cancelar</button>
             <button type="button" id="btnContinuar" class="btn-primary btn-sm hidden"><i class="bi bi-play-fill"></i> Continuar (<span id="nPend">0</span>)</button>
@@ -162,6 +163,8 @@ ob_start();
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
         var btnCont = document.getElementById('btnContinuar'), nPend = document.getElementById('nPend');
         var btnCancelar = document.getElementById('btnCancelar');
+        var autoReanudar = document.getElementById('autoReanudar');
+        var autoTimer = null, autoStall = 0, ultimoPend = Infinity;
         var selConc = document.getElementById('concurrencia');
         var fBtns = Array.prototype.slice.call(document.querySelectorAll('.fBtn')), fTodos = document.getElementById('fTodos'), fOk = document.getElementById('fOk'), fErr = document.getElementById('fErr'), pVacio = document.getElementById('pVacio');
         var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos', cancelado = false, ctrls = [];
@@ -266,7 +269,7 @@ ob_start();
             }
             function bombear() {
                 if (cortado || cancelado) { if (activos === 0) { ejecutando = false; pintar(); } return; }
-                if (!cola.length) { if (activos === 0) { ejecutando = false; persistir(); pintar(); } return; }
+                if (!cola.length) { if (activos === 0) { ejecutando = false; persistir(); pintar(); programarAuto(); } return; }
                 while (!cortado && !cancelado && cola.length && activos < concurrencia()) {
                     var i = cola.shift(); activos++;
                     var ctrl = new AbortController();
@@ -280,10 +283,37 @@ ob_start();
             }
             bombear();
         }
-        function continuar() { if (!ejecutando && pendientes().length) correr(pendientes()); }
+        function programarAuto() {
+            if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+            if (cancelado || !autoReanudar.checked) return;
+            var pend = pendientes().length;
+            if (!pend) return;
+            if (pend >= ultimoPend) { autoStall++; } else { autoStall = 0; }
+            ultimoPend = pend;
+            if (autoStall >= 3) {
+                estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa · ' + pend + ' sin respuesta (usa Continuar)';
+                estado.className = 'font-medium text-amber-700';
+                return;
+            }
+            var seg = 4;
+            function tick() {
+                if (cancelado || ejecutando || !autoReanudar.checked) { autoTimer = null; pintar(); return; }
+                if (seg <= 0) { autoTimer = null; correr(pendientes()); return; }
+                estado.innerHTML = '<i class="bi bi-arrow-repeat"></i> Reanudando automáticamente en ' + seg + 's… (' + pend + ' pendiente(s))';
+                estado.className = 'font-medium text-stone-700';
+                seg--; autoTimer = setTimeout(tick, 1000);
+            }
+            tick();
+        }
+        function continuar() {
+            if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+            autoStall = 0; ultimoPend = Infinity;
+            if (!ejecutando && pendientes().length) correr(pendientes());
+        }
         function cancelar() {
             if (!ejecutando) return;
             if (!confirm('¿Seguro que quieres cancelar el proceso? Se detendrá el despliegue; las tiendas ya hechas se conservan y podrás Continuar con las pendientes.')) return;
+            if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
             cancelado = true;
             ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
             ctrls = [];
@@ -318,6 +348,10 @@ ob_start();
         rNext.addEventListener('click', function () { rPag++; renderLista(); });
         fBtns.forEach(function (bt) { bt.addEventListener('click', function () { fEstado = bt.getAttribute('data-f'); rPag = 1; renderLista(); pintar(); }); });
         btnCancelar.addEventListener('click', cancelar);
+        autoReanudar.addEventListener('change', function () {
+            if (autoReanudar.checked) { autoStall = 0; ultimoPend = Infinity; if (!ejecutando && pendientes().length) programarAuto(); }
+            else if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; pintar(); }
+        });
         btnCont.addEventListener('click', continuar);
         btnReint.addEventListener('click', reintentar);
         btnExport.addEventListener('click', exportar);
