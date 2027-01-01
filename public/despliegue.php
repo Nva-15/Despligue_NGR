@@ -65,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $modo = in_array($_POST['modo'] ?? 'winrm', ['winrm', 'tarea'], true) ? $_POST['modo'] : 'winrm';
         $cuando = ($_POST['cuando'] ?? 'ahora') === 'programar' ? 'programar' : 'ahora';
         $datosSql = ($_POST['accion'] ?? '') === 'backup' ? trim($_POST['backup_tablas'] ?? '') : trim($_POST['sql_texto'] ?? '');
+        $destino = ($_POST['accion'] ?? '') === 'backup' ? trim($_POST['backup_carpeta'] ?? '') : trim($_POST['destino'] ?? '');
         $usuarioSesion = auth_usuario();
 
         if (!$ids) {
@@ -143,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'origen' => $origenProg,
                         'origen_nombre' => $origenNombre,
                         'ext' => $ext,
-                        'destino' => trim($_POST['destino'] ?? ''),
+                        'destino' => $destino,
                         'sql_texto' => $datosSql,
                         'ids' => $ids,
                         'programado_en' => date('Y-m-d H:i:s', $ts),
@@ -172,7 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'origen' => $origenProg,
                     'origen_nombre' => $origenNombre,
                     'ext' => $ext,
-                    'destino' => trim($_POST['destino'] ?? ''),
+                    'destino' => $destino,
                     'sql_texto' => $datosSql,
                     'ids' => $ids,
                     'programado_en' => date('Y-m-d H:i:s'),
@@ -195,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'cuenta' => $cuenta,
                     'origen' => $origenTmp,
                     'ext' => $ext,
-                    'destino' => trim($_POST['destino'] ?? ''),
+                    'destino' => $destino,
                     'sql' => $datosSql,
                     'modo' => $modo,
                     'forzar' => !empty($_POST['forzar']) ? 1 : 0,
@@ -961,6 +962,11 @@ ob_start();
                         <label for="backup_tablas" class="label">Tablas a respaldar</label>
                         <textarea id="backup_tablas" name="backup_tablas" rows="5" class="textarea font-mono text-xs" placeholder="d_configuracion&#10;d_ngr_agregadores&#10;d_valida&#10;d_magento"></textarea>
                         <p class="mt-1 text-xs text-stone-500">Una por línea o separadas por coma. Nombres con espacios o caracteres raros se omiten y se avisan.</p>
+                    </div>
+                    <div>
+                        <label for="backup_carpeta" class="label">Carpeta donde guardar <span class="font-normal text-stone-400">(opcional)</span></label>
+                        <input id="backup_carpeta" name="backup_carpeta" type="text" class="input" placeholder="D:\Respaldos\NGR  o  \\servidor\respaldos">
+                        <p class="mt-1 text-xs text-stone-500">Ruta <b>en el servidor del portal</b> (carpeta local o recurso de red al que el portal tenga acceso). Si la dejas vacía, se guarda en el portal y la descargas como ZIP en la tarjeta <b>Backups</b>. En ambos casos el resultado te dirá la ruta exacta.</p>
                     </div>
                 </div>
 

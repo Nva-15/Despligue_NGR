@@ -382,7 +382,7 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
             'db_clave' => $gdb['db_clave'],
         ];
         $tablas = backup_tablas_parse((string) $job['sql']);
-        $r = backup_ejecutar($efectiva, (string) $t['ip'], $tablas, (string) $job['token'], (string) $t['nombre']);
+        $r = backup_ejecutar($efectiva, (string) $t['ip'], $tablas, (string) $job['token'], (string) $t['nombre'], (string) ($job['destino'] ?? ''));
         despliegue_registrar($db, $usuarioSesion, $t, 'backup', null, 'Backup de tablas: ' . implode(', ', $tablas), $r['ok'], $r['salida']);
 
         return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => $r['mensaje'], 'salida' => $r['salida']];

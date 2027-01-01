@@ -147,7 +147,7 @@ function backup_volcar_tabla(PDO $pdo, string $motor, string $tabla, string $rut
     }
 }
 
-function backup_ejecutar(array $cred, string $ip, array $tablas, string $token, string $prefijoTienda): array
+function backup_ejecutar(array $cred, string $ip, array $tablas, string $token, string $prefijoTienda, string $carpetaDestino = ''): array
 {
     if (!$tablas) {
         return ['ok' => false, 'mensaje' => 'No se indicaron tablas.', 'salida' => 'No se indicaron tablas a respaldar.'];
@@ -163,26 +163,61 @@ function backup_ejecutar(array $cred, string $ip, array $tablas, string $token, 
         return ['ok' => false, 'mensaje' => 'Error de almacenamiento', 'salida' => 'No se pudo crear la carpeta de backups en el portal.'];
     }
 
+    $carpetaDestino = trim($carpetaDestino);
+    $destinoListo = false;
+    if ($carpetaDestino !== '') {
+        if (!is_dir($carpetaDestino)) {
+            @mkdir($carpetaDestino, 0775, true);
+        }
+        $destinoListo = is_dir($carpetaDestino) && is_writable($carpetaDestino);
+    }
+
     $sello = date('Ymd_Hi');
     $prefijo = backup_nombre_seguro($prefijoTienda);
     $hechas = 0;
     $errores = 0;
     $lineas = [];
+    $avisoDestino = '';
 
     foreach ($tablas as $tabla) {
         $archivo = $dir . '/' . $prefijo . '_' . backup_nombre_seguro($tabla) . '_' . $sello . '.sql';
         $r = backup_volcar_tabla($con['pdo'], $con['motor'], $tabla, $archivo);
         if ($r['ok']) {
             $hechas++;
-            $lineas[] = "OK   $tabla · {$r['filas']} fila(s) → " . basename($archivo);
+            $nombre = basename($archivo);
+            if ($carpetaDestino !== '' && $destinoListo) {
+                $destino = rtrim($carpetaDestino, "/\\") . DIRECTORY_SEPARATOR . $nombre;
+                if (@copy($archivo, $destino)) {
+                    $lineas[] = "OK   $tabla · {$r['filas']} fila(s) → " . $destino;
+                } else {
+                    $avisoDestino = $carpetaDestino;
+                    $lineas[] = "OK   $tabla · {$r['filas']} fila(s) → " . $nombre . " (no se pudo copiar a la carpeta indicada)";
+                }
+            } else {
+                $lineas[] = "OK   $tabla · {$r['filas']} fila(s) → " . $nombre;
+            }
         } else {
             $errores++;
             $lineas[] = "ERROR $tabla · {$r['error']}";
         }
     }
 
+    $ubicacionPortal = realpath($dir) ?: $dir;
+    $lineas[] = '';
+    if ($carpetaDestino !== '' && $destinoListo && !$avisoDestino) {
+        $lineas[] = 'Guardado en: ' . $carpetaDestino;
+        $lineas[] = 'Copia de seguridad también en el portal: ' . $ubicacionPortal;
+    } elseif ($carpetaDestino !== '' && !$destinoListo) {
+        $lineas[] = 'AVISO: la carpeta "' . $carpetaDestino . '" no existe o el portal no puede escribir ahí; los respaldos quedaron solo en el portal.';
+        $lineas[] = 'Guardado en: ' . $ubicacionPortal;
+    } else {
+        $lineas[] = 'Guardado en: ' . $ubicacionPortal;
+    }
+    $lineas[] = 'También puedes descargarlos desde la tarjeta "Backups de tablas".';
+
     $ok = $errores === 0 && $hechas > 0;
-    $mensaje = "$hechas tabla(s) OK" . ($errores ? " · $errores con error" : '');
+    $ubicacionBreve = ($carpetaDestino !== '' && $destinoListo && !$avisoDestino) ? $carpetaDestino : $ubicacionPortal;
+    $mensaje = "$hechas tabla(s) OK" . ($errores ? " · $errores con error" : '') . ' · guardado en ' . $ubicacionBreve;
 
     return ['ok' => $ok, 'mensaje' => $mensaje, 'salida' => implode("\n", $lineas)];
 }
