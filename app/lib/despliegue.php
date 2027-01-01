@@ -399,7 +399,12 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
     $etq = $cuenta === 'auto' ? ('auto' . ($usada ? '→' . $usada : '')) : $cuenta;
     despliegue_registrar($db, $usuarioSesion, $t, $accion, $etq, $detalle, $r['ok'], $r['salida']);
 
-    return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => ($usada ? "cuenta $usada · " : '') . ($r['ok'] ? 'OK' : 'Error'), 'salida' => ($usada ? "[cuenta: $usada]\n" : '') . $r['salida']];
+    $mensaje = ($usada ? "cuenta $usada · " : '') . ($r['ok'] ? 'OK' : 'Error');
+    if (in_array($accion, ['pixelpos', 'servicios'], true) && preg_match_all('/RESULTADO:\s*(.+)/', (string) $r['salida'], $mm) && !empty($mm[1])) {
+        $mensaje = trim((string) end($mm[1]));
+    }
+
+    return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => $mensaje, 'salida' => ($usada ? "[cuenta: $usada]\n" : '') . $r['salida']];
 }
 
 function despliegue_registrar(PDO $db, ?array $usuario, array $tienda, string $accion, ?string $cuenta, string $detalle, bool $ok, string $salida): void
