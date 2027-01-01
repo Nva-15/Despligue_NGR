@@ -31,6 +31,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'db') {
     redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'cancelar_prog') {
+    if (csrf_validar($_POST['csrf'] ?? null)) {
+        if (programacion_cancelar($db, (int) ($_POST['prog_id'] ?? 0))) {
+            flash('Programación cancelada.', 'success');
+        } else {
+            flash('No se pudo cancelar: ya se ejecutó o no existe.', 'warning');
+        }
+    }
+    redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_validar($_POST['csrf'] ?? null)) {
         $error = 'La sesión expiró, intente nuevamente.';
@@ -39,6 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql', 'winrm', 'pixelpos', 'servicios'], true) ? $_POST['accion'] : '';
         $cuenta = in_array($_POST['cuenta'] ?? 'auto', ['auto', 'admin', 'caja'], true) ? $_POST['cuenta'] : 'auto';
         $modo = in_array($_POST['modo'] ?? 'winrm', ['winrm', 'tarea'], true) ? $_POST['modo'] : 'winrm';
+        $cuando = ($_POST['cuando'] ?? 'ahora') === 'programar' ? 'programar' : 'ahora';
         $usuarioSesion = auth_usuario();
 
         if (!$ids) {
@@ -85,7 +97,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Escriba la consulta SQL.';
             }
 
-            if (!$error) {
+            if (!$error && $cuando === 'programar') {
+                $ts = strtotime((string) ($_POST['programado_en'] ?? ''));
+                if (!$ts) {
+                    $error = 'Indique la fecha y hora de la programación.';
+                } elseif ($ts < time() + 30) {
+                    $error = 'La fecha y hora debe ser futura.';
+                }
+                if ($error) {
+                    if ($origenTmp && is_file($origenTmp)) {
+                        @unlink($origenTmp);
+                    }
+                } else {
+                    $origenProg = null;
+                    $origenNombre = null;
+                    if ($origenTmp) {
+                        $origenProg = programacion_almacen() . '/' . bin2hex(random_bytes(8)) . '.' . $ext;
+                        @rename($origenTmp, $origenProg);
+                        $origenNombre = $accion === 'pixelpos'
+                            ? basename((string) ($_FILES['archivo_pixelpos']['name'] ?? 'paquete.zip'))
+                            : ($accion === 'copiar' ? basename((string) ($_FILES['archivo_copiar']['name'] ?? '')) : ('script.' . $ext));
+                    }
+                    programacion_crear($db, [
+                        'nombre' => trim($_POST['prog_nombre'] ?? '') !== '' ? trim($_POST['prog_nombre']) : (ucfirst($accion) . ' · ' . count($ids) . ' tienda(s)'),
+                        'accion' => $accion,
+                        'modo' => $modo,
+                        'forzar' => !empty($_POST['forzar']) ? 1 : 0,
+                        'cuenta' => $cuenta,
+                        'origen' => $origenProg,
+                        'origen_nombre' => $origenNombre,
+                        'ext' => $ext,
+                        'destino' => trim($_POST['destino'] ?? ''),
+                        'sql_texto' => trim($_POST['sql_texto'] ?? ''),
+                        'ids' => $ids,
+                        'programado_en' => date('Y-m-d H:i:s', $ts),
+                        'usuario_id' => $usuarioSesion['id'] ?? null,
+                        'usuario_nombre' => $usuarioSesion['nombre'] ?? ($usuarioSesion['usuario'] ?? null),
+                    ]);
+                    flash('Despliegue programado para ' . date('d/m/Y H:i', $ts) . ' en ' . count($ids) . ' tienda(s).', 'success');
+                    redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
+                }
+            }
+
+            if (!$error && $cuando === 'ahora') {
                 if (!empty($_SESSION['deploy_job']['origen']) && is_file($_SESSION['deploy_job']['origen'])) {
                     @unlink($_SESSION['deploy_job']['origen']);
                 }
@@ -110,6 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $proceso = isset($_GET['proceso']) && !empty($_SESSION['deploy_job']);
 $job = $_SESSION['deploy_job'] ?? null;
 $log = despliegue_log_listar($db, 40);
+$programaciones = programacion_listar($db);
 $psOk = despliegue_powershell_bin() !== null;
 
 $titulo = 'Despliegue';
@@ -613,6 +668,25 @@ ob_start();
                     </div>
                 </div>
 
+                <div class="space-y-2 rounded-lg border border-stone-200 p-3">
+                    <label class="label">¿Cuándo?</label>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:gap-5">
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuando" value="ahora" class="accent-vino-700" checked> Ejecutar ahora</label>
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" name="cuando" value="programar" class="accent-vino-700"> Programar para una fecha y hora</label>
+                    </div>
+                    <div id="bloqueProgramar" class="hidden grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label for="programado_en" class="label">Fecha y hora</label>
+                            <input id="programado_en" name="programado_en" type="datetime-local" class="input">
+                            <p class="mt-1 text-xs text-stone-500">Se ejecutará solo, a esa hora, en las tiendas seleccionadas. Ideal para la madrugada.</p>
+                        </div>
+                        <div>
+                            <label for="prog_nombre" class="label">Nombre (opcional)</label>
+                            <input id="prog_nombre" name="prog_nombre" type="text" class="input" placeholder="Ej.: Despliegue Bembos madrugada">
+                        </div>
+                    </div>
+                </div>
+
                 <div class="flex justify-end">
                     <button type="submit" class="btn-primary" id="btnEjecutar"><i class="bi bi-play-fill"></i> Ejecutar</button>
                 </div>
@@ -681,6 +755,48 @@ ob_start();
         </div>
     </div>
 </form>
+
+<?php
+$accLabel = ['pixelpos' => 'Desplegar PixelPOS', 'servicios' => 'Reiniciar servicios', 'copiar' => 'Copiar archivo', 'script' => 'Script', 'sql' => 'SQL', 'winrm' => 'Preparar WinRM'];
+$estBadge = ['pendiente' => 'badge-amber', 'en_proceso' => 'badge-amber', 'hecho' => 'badge-green', 'error' => 'badge-red', 'cancelado' => 'badge-gray'];
+$estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 'Hecho', 'error' => 'Con error', 'cancelado' => 'Cancelado'];
+?>
+<div class="card mt-4">
+    <div class="card-header"><h3 class="card-title"><i class="bi bi-calendar-event text-vino-700"></i> Despliegues programados</h3></div>
+    <div class="table-wrap">
+        <table class="table text-sm">
+            <thead><tr><th>Nombre</th><th>Acción</th><th>Tiendas</th><th>Programado</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+                <?php if (!$programaciones): ?>
+                    <tr><td colspan="6" class="py-6 text-center text-stone-400">No hay despliegues programados.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($programaciones as $p): ?>
+                        <tr>
+                            <td><?= e($p['nombre']) ?><?= $p['origen_nombre'] ? '<div class="text-xs text-stone-400">' . e($p['origen_nombre']) . '</div>' : '' ?></td>
+                            <td><span class="badge-gray"><?= e($accLabel[$p['accion']] ?? $p['accion']) ?></span> <span class="text-xs text-stone-500"><?= $p['modo'] === 'tarea' ? 'tarea local' : 'WinRM' ?></span></td>
+                            <td><?= (int) $p['total'] ?></td>
+                            <td><?= e(date('d/m/Y H:i', strtotime((string) $p['programado_en']))) ?></td>
+                            <td>
+                                <span class="<?= $estBadge[$p['estado']] ?? 'badge-gray' ?>"><?= e($estTxt[$p['estado']] ?? $p['estado']) ?></span>
+                                <?php if ($p['resumen']): ?><div class="text-xs text-stone-500"><?= e($p['resumen']) ?></div><?php endif; ?>
+                            </td>
+                            <td class="text-right">
+                                <?php if ($p['estado'] === 'pendiente'): ?>
+                                    <form method="post" onsubmit="return confirm('¿Cancelar esta programación?');" class="inline">
+                                        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="form" value="cancelar_prog">
+                                        <input type="hidden" name="prog_id" value="<?= (int) $p['id'] ?>">
+                                        <button type="submit" class="btn-secondary btn-sm"><i class="bi bi-x-circle"></i> Cancelar</button>
+                                    </form>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
 
 <div class="card mt-4">
     <div class="card-header"><h3 class="card-title"><i class="bi bi-clock-history text-vino-700"></i> Historial</h3></div>
@@ -796,12 +912,29 @@ ob_start();
         document.querySelectorAll('input[name=accion]').forEach(function (r) { r.addEventListener('change', pintar); });
         pintar();
 
+        var bloqueProg = document.getElementById('bloqueProgramar');
+        var btnEjec = document.getElementById('btnEjecutar');
+        function esProgramar() { return document.querySelector('input[name=cuando]:checked').value === 'programar'; }
+        function pintarCuando() {
+            var p = esProgramar();
+            bloqueProg.classList.toggle('hidden', !p);
+            btnEjec.innerHTML = p ? '<i class="bi bi-calendar-check"></i> Programar' : '<i class="bi bi-play-fill"></i> Ejecutar';
+        }
+        document.querySelectorAll('input[name=cuando]').forEach(function (r) { r.addEventListener('change', pintarCuando); });
+        pintarCuando();
+
         document.getElementById('formDespliegue').addEventListener('submit', function (e) {
             var n = seleccionables.filter(function (r) { return r.cb.checked; }).length;
             if (n === 0) { e.preventDefault(); alert('Selecciona al menos una tienda.'); return; }
             var v = document.querySelector('input[name=accion]:checked').value;
             var nombres = { pixelpos: 'Desplegar PixelPOS', servicios: 'Reiniciar servicios', copiar: 'Copiar archivo', script: 'Script .ps1/.bat', sql: 'Consulta SQL', winrm: 'Preparar WinRM' };
-            if (!confirm('Vas a ejecutar "' + (nombres[v] || v) + '" en ' + n + ' tienda(s). ¿Continuar?')) { e.preventDefault(); }
+            if (esProgramar()) {
+                var f = document.getElementById('programado_en').value;
+                if (!f) { e.preventDefault(); alert('Indica la fecha y hora de la programación.'); return; }
+                if (!confirm('Vas a PROGRAMAR "' + (nombres[v] || v) + '" para ' + f.replace('T', ' ') + ' en ' + n + ' tienda(s). ¿Continuar?')) { e.preventDefault(); }
+            } else if (!confirm('Vas a ejecutar "' + (nombres[v] || v) + '" ahora en ' + n + ' tienda(s). ¿Continuar?')) {
+                e.preventDefault();
+            }
         });
     })();
 </script>
