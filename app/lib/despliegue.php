@@ -230,7 +230,7 @@ function despliegue_sql(array $cred, string $ipFallback, string $sql, int $limit
     }
 }
 
-function despliegue_alcanzable(string $ip, int $puerto, float $timeout = 6.0): bool
+function despliegue_alcanzable(string $ip, int $puerto, float $timeout = 60.0): bool
 {
     $ip = trim($ip);
     if ($ip === '' || $puerto <= 0) {
