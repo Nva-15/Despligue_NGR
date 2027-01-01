@@ -182,6 +182,58 @@ function despliegue_sql(array $cred, string $ipFallback, string $sql, int $limit
     }
 }
 
+function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?array $usuarioSesion): array
+{
+    $accion = $job['tipo'];
+
+    if ($accion === 'sql') {
+        $sql = (string) $job['sql'];
+        $efectiva = [
+            'db_motor' => $gdb['db_motor'],
+            'db_host' => $t['ip'],
+            'db_puerto' => $gdb['db_puerto'],
+            'db_nombre' => $gdb['db_nombre'],
+            'db_usuario' => $gdb['db_usuario'],
+            'db_clave' => $gdb['db_clave'],
+        ];
+        $r = despliegue_sql($efectiva, (string) $t['ip'], $sql);
+        despliegue_registrar($db, $usuarioSesion, $t, 'sql', null, $sql, $r['ok'], $r['mensaje']);
+
+        return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => $r['mensaje'], 'columnas' => $r['columnas'] ?? [], 'filas' => $r['filas'] ?? [], 'salida' => $r['mensaje']];
+    }
+
+    if ($accion === 'copiar') {
+        $acc = ['tipo' => 'copiar', 'origen' => $job['origen'], 'destino' => $job['destino']];
+        $detalle = 'Copiar ' . basename((string) $job['origen']) . ' → ' . $job['destino'];
+    } else {
+        $acc = ['tipo' => 'script', 'archivo' => $job['origen'], 'ext' => $job['ext']];
+        $detalle = 'Ejecutar script .' . $job['ext'];
+    }
+
+    $cuenta = $job['cuenta'];
+    $intentos = $cuenta === 'auto' ? ['admin', 'caja'] : [$cuenta];
+    $r = ['ok' => false, 'salida' => 'No hay usuario/clave en los accesos globales.'];
+    $usada = null;
+
+    foreach ($intentos as $cta) {
+        $usuario = $cta === 'caja' ? $gdb['caja_usuario'] : $gdb['admin_usuario'];
+        $pass = $cta === 'caja' ? $gdb['caja_clave'] : $gdb['admin_clave'];
+        if (trim((string) $usuario) === '' || (string) $pass === '') {
+            continue;
+        }
+        $usada = $cta;
+        $r = despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
+        if ($r['ok']) {
+            break;
+        }
+    }
+
+    $etq = $cuenta === 'auto' ? ('auto' . ($usada ? '→' . $usada : '')) : $cuenta;
+    despliegue_registrar($db, $usuarioSesion, $t, $accion, $etq, $detalle, $r['ok'], $r['salida']);
+
+    return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => ($usada ? "cuenta $usada · " : '') . ($r['ok'] ? 'OK' : 'Error'), 'salida' => ($usada ? "[cuenta: $usada]\n" : '') . $r['salida']];
+}
+
 function despliegue_registrar(PDO $db, ?array $usuario, array $tienda, string $accion, ?string $cuenta, string $detalle, bool $ok, string $salida): void
 {
     $db->prepare(

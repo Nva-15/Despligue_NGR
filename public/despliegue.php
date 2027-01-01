@@ -7,7 +7,6 @@ $marcas = marcas_todas($db, true);
 $filtroMarca = (int) ($_GET['marca'] ?? 0) ?: null;
 $tiendas = tiendas_listar($db, ['marca' => $filtroMarca], 1000, 0);
 $gdb = config_db_obtener($db, $config['cripto_clave']);
-$resultados = [];
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'db') {
@@ -76,71 +75,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if (!$error) {
-                foreach ($ids as $tid) {
-                    $t = tienda_obtener($db, $tid);
-                    if (!$t) {
-                        continue;
-                    }
-
-                    if ($accion === 'sql') {
-                        $sql = trim($_POST['sql_texto']);
-                        $efectiva = [
-                            'db_motor' => $gdb['db_motor'],
-                            'db_host' => $t['ip'],
-                            'db_puerto' => $gdb['db_puerto'],
-                            'db_nombre' => $gdb['db_nombre'],
-                            'db_usuario' => $gdb['db_usuario'],
-                            'db_clave' => $gdb['db_clave'],
-                        ];
-                        $r = despliegue_sql($efectiva, (string) $t['ip'], $sql);
-                        $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'sql' => $r, 'salida' => $r['mensaje']];
-                        despliegue_registrar($db, $usuarioSesion, $t, 'sql', null, $sql, $r['ok'], $r['mensaje']);
-                        continue;
-                    }
-
-                    if ($accion === 'copiar') {
-                        $acc = ['tipo' => 'copiar', 'origen' => $origenTmp, 'destino' => trim($_POST['destino'])];
-                        $detalle = 'Copiar ' . basename($origenTmp) . ' → ' . trim($_POST['destino']);
-                    } else {
-                        $acc = ['tipo' => 'script', 'archivo' => $origenTmp, 'ext' => $ext];
-                        $detalle = 'Ejecutar script .' . $ext;
-                    }
-
-                    $intentos = $cuenta === 'auto' ? ['admin', 'caja'] : [$cuenta];
-                    $r = ['ok' => false, 'salida' => 'No hay usuario/clave en los accesos globales.'];
-                    $cuentaUsada = null;
-
-                    foreach ($intentos as $cta) {
-                        if ($cta === 'caja') {
-                            $usuario = $gdb['caja_usuario'];
-                            $pass = $gdb['caja_clave'];
-                        } else {
-                            $usuario = $gdb['admin_usuario'];
-                            $pass = $gdb['admin_clave'];
-                        }
-                        if (trim((string) $usuario) === '' || (string) $pass === '') {
-                            continue;
-                        }
-                        $cuentaUsada = $cta;
-                        $r = despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
-                        if ($r['ok']) {
-                            break;
-                        }
-                    }
-
-                    $etiquetaCuenta = $cuenta === 'auto' ? ('auto' . ($cuentaUsada ? '→' . $cuentaUsada : '')) : $cuenta;
-                    $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'salida' => ($cuentaUsada ? "[cuenta: $cuentaUsada]\n" : '') . $r['salida']];
-                    despliegue_registrar($db, $usuarioSesion, $t, $accion, $etiquetaCuenta, $detalle, $r['ok'], $r['salida']);
-                }
-
-                if ($origenTmp && is_file($origenTmp)) {
-                    @unlink($origenTmp);
-                }
+                $_SESSION['deploy_job'] = [
+                    'tipo' => $accion,
+                    'cuenta' => $cuenta,
+                    'origen' => $origenTmp,
+                    'ext' => $ext,
+                    'destino' => trim($_POST['destino'] ?? ''),
+                    'sql' => trim($_POST['sql_texto'] ?? ''),
+                    'ids' => $ids,
+                ];
+                redirigir('despliegue.php?proceso=1');
             }
         }
     }
 }
 
+$proceso = isset($_GET['proceso']) && !empty($_SESSION['deploy_job']);
+$job = $_SESSION['deploy_job'] ?? null;
 $log = despliegue_log_listar($db, 40);
 $psOk = despliegue_powershell_bin() !== null;
 
@@ -155,6 +106,63 @@ ob_start();
         <p class="page-subtitle">Copia de archivos, scripts .ps1/.bat y consultas SQL en las tiendas</p>
     </div>
 </div>
+
+<?php if ($proceso): $total = count($job['ids']); ?>
+<div class="card mb-4">
+    <div class="card-header">
+        <h3 class="card-title"><i class="bi bi-hourglass-split text-vino-700"></i> Proceso de despliegue</h3>
+        <a href="despliegue.php" class="btn-secondary btn-sm"><i class="bi bi-arrow-left"></i> Volver</a>
+    </div>
+    <div class="card-body space-y-4">
+        <div class="flex items-center justify-between text-sm">
+            <span id="pEstado" class="font-medium text-stone-700"><i class="bi bi-arrow-repeat"></i> Ejecutando…</span>
+            <span class="text-stone-500"><span id="pHechas">0</span>/<?= $total ?> · <span class="text-emerald-600" id="pOk">0</span> ok · <span class="text-red-600" id="pErr">0</span> error</span>
+        </div>
+        <div class="h-2 w-full overflow-hidden rounded-full bg-stone-200"><div id="pBar" class="h-full bg-vino-700 transition-all duration-300" style="width:0%"></div></div>
+        <div id="pLista" class="space-y-3"></div>
+    </div>
+</div>
+<script>
+    (function () {
+        var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>;
+        var bar = document.getElementById('pBar'), hechas = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
+        var ok = 0, err = 0;
+        function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+        function tarjeta(r) {
+            var cls = r.ok ? 'border-emerald-200' : 'border-red-200', hd = r.ok ? 'bg-emerald-50' : 'bg-red-50', bg = r.ok ? 'badge-green' : 'badge-red';
+            var html = '<div class="rounded-lg border ' + cls + ' overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 ' + hd + '"><span class="font-medium text-stone-800">' + esc(r.tienda) + ' <span class="text-xs text-stone-500">' + esc(r.ip || 's/IP') + '</span></span><span class="' + bg + '">' + (r.ok ? 'OK' : 'Error') + '</span></div>';
+            if (r.columnas && r.columnas.length) {
+                html += '<div class="table-wrap max-h-72 overflow-auto"><table class="table text-xs"><thead><tr>';
+                r.columnas.forEach(function (c) { html += '<th>' + esc(c) + '</th>'; });
+                html += '</tr></thead><tbody>';
+                r.filas.forEach(function (f) { html += '<tr>'; r.columnas.forEach(function (c) { html += '<td class="whitespace-nowrap">' + esc(f[c]) + '</td>'; }); html += '</tr>'; });
+                html += '</tbody></table></div><div class="px-3 py-1.5 text-xs text-stone-500">' + esc(r.mensaje) + '</div>';
+            } else {
+                html += '<pre class="whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(r.salida || r.mensaje) + '</pre>';
+            }
+            html += '</div>';
+            var div = document.createElement('div'); div.innerHTML = html; lista.prepend(div.firstChild);
+        }
+        function paso(i) {
+            if (i >= total) {
+                fetch('despliegue-run.php?fin=1&csrf=' + encodeURIComponent(csrf));
+                estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado';
+                estado.className = 'font-medium text-emerald-700';
+                return;
+            }
+            fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf)).then(function (r) { return r.json(); }).then(function (r) {
+                if (r.error) { estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; return; }
+                if (r.ok) ok++; else err++;
+                okc.textContent = ok; errc.textContent = err; hechas.textContent = (i + 1);
+                bar.style.width = Math.round((i + 1) / total * 100) + '%';
+                tarjeta(r);
+                paso(i + 1);
+            }).catch(function () { estado.textContent = 'Error de red, reintenta.'; estado.className = 'font-medium text-red-700'; });
+        }
+        paso(0);
+    })();
+</script>
+<?php else: ?>
 
 <?php if ($error): ?>
     <div class="alert-danger mb-4"><i class="bi bi-exclamation-triangle"></i><span><?= e($error) ?></span></div>
@@ -241,37 +249,6 @@ ob_start();
     </form>
 </details>
 
-<?php if ($resultados): ?>
-    <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><i class="bi bi-list-check text-vino-700"></i> Resultado (<?= count($resultados) ?>)</h3></div>
-        <div class="space-y-3 p-4">
-            <?php foreach ($resultados as $r): ?>
-                <div class="rounded-lg border <?= $r['ok'] ? 'border-emerald-200' : 'border-red-200' ?> overflow-hidden">
-                    <div class="flex items-center justify-between gap-2 px-3 py-2 <?= $r['ok'] ? 'bg-emerald-50' : 'bg-red-50' ?>">
-                        <span class="font-medium text-stone-800"><?= e($r['tienda']) ?> <span class="text-xs text-stone-500"><?= e($r['ip'] ?: 's/IP') ?></span></span>
-                        <span class="<?= $r['ok'] ? 'badge-green' : 'badge-red' ?>"><?= $r['ok'] ? 'OK' : 'Error' ?></span>
-                    </div>
-                    <?php if (!empty($r['sql']) && $r['sql']['ok'] && $r['sql']['columnas']): ?>
-                        <div class="table-wrap max-h-80 overflow-auto">
-                            <table class="table text-xs">
-                                <thead><tr><?php foreach ($r['sql']['columnas'] as $c): ?><th><?= e((string) $c) ?></th><?php endforeach; ?></tr></thead>
-                                <tbody>
-                                    <?php foreach ($r['sql']['filas'] as $fila): ?>
-                                        <tr><?php foreach ($r['sql']['columnas'] as $c): ?><td class="whitespace-nowrap"><?= e((string) ($fila[$c] ?? '')) ?></td><?php endforeach; ?></tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="px-3 py-1.5 text-xs text-stone-500"><?= e($r['sql']['mensaje']) ?></div>
-                    <?php else: ?>
-                        <pre class="whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700"><?= e($r['salida']) ?></pre>
-                    <?php endif; ?>
-                </div>
-            <?php endforeach; ?>
-        </div>
-    </div>
-<?php endif; ?>
-
 <form method="post" enctype="multipart/form-data" class="space-y-4" id="formDespliegue">
     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
 
@@ -350,10 +327,16 @@ ob_start();
                     <?php endforeach; ?>
                 </select>
             </div>
+            <div class="border-b border-stone-100 p-2">
+                <div class="relative">
+                    <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i>
+                    <input type="text" id="buscaTienda" class="input pl-9! py-1.5" placeholder="Buscar tienda o IP…" autocomplete="off">
+                </div>
+            </div>
             <div class="flex items-center gap-3 border-b border-stone-100 px-4 py-2 text-sm">
                 <label class="flex items-center gap-2"><input type="checkbox" id="chkTodas" class="h-4 w-4 accent-vino-700"> Seleccionar todas</label>
                 <span class="text-stone-400">·</span>
-                <span class="text-stone-500"><span id="conteoSel">0</span> seleccionadas</span>
+                <span class="text-stone-500"><span id="conteoSel">0</span> sel. de <span id="conteoVis"><?= count($tiendas) ?></span></span>
             </div>
             <div class="max-h-[22rem] space-y-1 overflow-auto p-3">
                 <?php if (!$tiendas): ?>
@@ -403,9 +386,24 @@ ob_start();
         function actualizar() {
             conteo.textContent = chks.filter(function (c) { return c.checked; }).length;
         }
-        todas.addEventListener('change', function () { chks.forEach(function (c) { c.checked = todas.checked; }); actualizar(); });
+        todas.addEventListener('change', function () { chks.forEach(function (c) { if (c.closest('label').style.display !== 'none') c.checked = todas.checked; }); actualizar(); });
         chks.forEach(function (c) { c.addEventListener('change', actualizar); });
         actualizar();
+
+        var busca = document.getElementById('buscaTienda');
+        var visc = document.getElementById('conteoVis');
+        if (busca) {
+            busca.addEventListener('input', function () {
+                var q = busca.value.trim().toLowerCase(), vis = 0;
+                chks.forEach(function (c) {
+                    var lab = c.closest('label');
+                    var ok = lab.textContent.toLowerCase().indexOf(q) !== -1;
+                    lab.style.display = ok ? '' : 'none';
+                    if (ok) vis++;
+                });
+                if (visc) visc.textContent = vis;
+            });
+        }
 
         var paneles = { copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]') };
         function pintar() {
@@ -423,6 +421,7 @@ ob_start();
         });
     })();
 </script>
+<?php endif; ?>
 <?php
 $contenido = ob_get_clean();
 require __DIR__ . '/../app/views/layout.php';

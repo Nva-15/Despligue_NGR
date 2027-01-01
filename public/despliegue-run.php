@@ -1,0 +1,54 @@
+<?php
+
+require __DIR__ . '/../app/bootstrap.php';
+requerir_edicion();
+
+header('Content-Type: application/json; charset=utf-8');
+
+if (!csrf_validar($_GET['csrf'] ?? null)) {
+    echo json_encode(['error' => 'Sesión expirada.']);
+    exit;
+}
+
+$job = $_SESSION['deploy_job'] ?? null;
+if (!$job) {
+    echo json_encode(['error' => 'No hay un despliegue en curso.']);
+    exit;
+}
+
+$limpiar = function () use ($job): void {
+    if (!empty($job['origen']) && is_file($job['origen'])) {
+        @unlink($job['origen']);
+    }
+    unset($_SESSION['deploy_job']);
+};
+
+if (isset($_GET['fin'])) {
+    $limpiar();
+    echo json_encode(['done' => true]);
+    exit;
+}
+
+$i = (int) ($_GET['i'] ?? -1);
+$ids = $job['ids'];
+
+if ($i < 0 || $i >= count($ids)) {
+    $limpiar();
+    echo json_encode(['done' => true]);
+    exit;
+}
+
+$t = tienda_obtener($db, (int) $ids[$i]);
+if (!$t) {
+    echo json_encode(['tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Tienda no encontrada', 'salida' => 'Tienda no encontrada.']);
+    exit;
+}
+
+$gdb = config_db_obtener($db, $config['cripto_clave']);
+$resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, auth_usuario());
+
+if ($i + 1 >= count($ids)) {
+    $limpiar();
+}
+
+echo json_encode($resultado);
