@@ -274,16 +274,17 @@ ob_start();
             var arr = mostrados();
             if (!arr.length) { alert('No hay resultados para exportar en este filtro.'); return; }
             var filas = arr.map(function (r) { return [r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()]; });
-            var sufijo = fEstado === 'ok' ? '_ok' : (fEstado === 'error' ? '_errores' : '');
-            var fd = new FormData();
-            fd.append('csrf', csrf);
-            fd.append('datos', JSON.stringify({ encabezados: ['Tienda', 'IP', 'Estado', 'Mensaje'], filas: filas }));
-            var o = btnExport.innerHTML; btnExport.disabled = true; btnExport.innerHTML = '<i class="bi bi-hourglass-split"></i> Generando…';
-            fetch('despliegue-informe.php', { method: 'POST', body: fd }).then(function (r) { return r.blob(); }).then(function (blob) {
-                var url = URL.createObjectURL(blob), a = document.createElement('a');
-                a.href = url; a.download = 'despliegue_informe' + sufijo + '.xlsx'; document.body.appendChild(a); a.click();
-                document.body.removeChild(a); URL.revokeObjectURL(url);
-            }).catch(function () { alert('No se pudo generar el informe.'); }).then(function () { btnExport.disabled = false; btnExport.innerHTML = o; });
+            var ifr = document.getElementById('dlFrame');
+            if (!ifr) { ifr = document.createElement('iframe'); ifr.id = 'dlFrame'; ifr.name = 'dlFrame'; ifr.style.display = 'none'; document.body.appendChild(ifr); }
+            var form = document.createElement('form');
+            form.method = 'POST'; form.action = 'despliegue-informe.php'; form.target = 'dlFrame';
+            function campo(n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; form.appendChild(i); }
+            campo('csrf', csrf);
+            campo('tipo', fEstado);
+            campo('datos', JSON.stringify({ encabezados: ['Tienda', 'IP', 'Estado', 'Mensaje'], filas: filas }));
+            document.body.appendChild(form);
+            form.submit();
+            setTimeout(function () { document.body.removeChild(form); }, 2000);
         }
 
         rPrev.addEventListener('click', function () { if (rPag > 1) { rPag--; renderLista(); } });

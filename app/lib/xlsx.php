@@ -271,18 +271,74 @@ function xlsx_escribir_tabla(array $encabezados, array $filas): string
         . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
         . '</Relationships>';
 
-    $tmp = tempnam(sys_get_temp_dir(), 'ngrxlsx_');
-    $zip = new ZipArchive();
-    $zip->open($tmp, ZipArchive::OVERWRITE);
-    $zip->addFromString('[Content_Types].xml', $contentTypes);
-    $zip->addFromString('_rels/.rels', $rels);
-    $zip->addFromString('xl/workbook.xml', $workbook);
-    $zip->addFromString('xl/_rels/workbook.xml.rels', $workbookRels);
-    $zip->addFromString('xl/worksheets/sheet1.xml', $sheet);
-    $zip->close();
+    return xlsx_zip_crear([
+        '[Content_Types].xml' => $contentTypes,
+        '_rels/.rels' => $rels,
+        'xl/workbook.xml' => $workbook,
+        'xl/_rels/workbook.xml.rels' => $workbookRels,
+        'xl/worksheets/sheet1.xml' => $sheet,
+    ]);
+}
 
-    $bytes = (string) file_get_contents($tmp);
-    @unlink($tmp);
+function xlsx_zip_crear(array $archivos): string
+{
+    $locales = '';
+    $central = '';
+    $offset = 0;
 
-    return $bytes;
+    foreach ($archivos as $nombre => $contenido) {
+        $contenido = (string) $contenido;
+        $crc = crc32($contenido);
+        $tam = strlen($contenido);
+        $nombreBin = (string) $nombre;
+        $nLen = strlen($nombreBin);
+
+        $local = "PK\x03\x04"
+            . pack('v', 20)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('V', $crc)
+            . pack('V', $tam)
+            . pack('V', $tam)
+            . pack('v', $nLen)
+            . pack('v', 0)
+            . $nombreBin;
+
+        $locales .= $local . $contenido;
+
+        $central .= "PK\x01\x02"
+            . pack('v', 20)
+            . pack('v', 20)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('V', $crc)
+            . pack('V', $tam)
+            . pack('V', $tam)
+            . pack('v', $nLen)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('v', 0)
+            . pack('V', 0)
+            . pack('V', $offset)
+            . $nombreBin;
+
+        $offset += strlen($local) + $tam;
+    }
+
+    $n = count($archivos);
+    $eocd = "PK\x05\x06"
+        . pack('v', 0)
+        . pack('v', 0)
+        . pack('v', $n)
+        . pack('v', $n)
+        . pack('V', strlen($central))
+        . pack('V', $offset)
+        . pack('v', 0);
+
+    return $locales . $central . $eocd;
 }

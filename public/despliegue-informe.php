@@ -16,6 +16,9 @@ $datos = json_decode($_POST['datos'] ?? '[]', true);
 $encabezados = $datos['encabezados'] ?? ['Tienda', 'IP', 'Estado', 'Mensaje'];
 $filas = $datos['filas'] ?? [];
 
+$tipo = $_POST['tipo'] ?? '';
+$sufijo = $tipo === 'ok' ? '_ok' : ($tipo === 'error' ? '_errores' : '');
+
 $xlsx = xlsx_escribir_tabla($encabezados, $filas);
 
 while (ob_get_level() > 0) {
@@ -23,8 +26,6 @@ while (ob_get_level() > 0) {
 }
 
 header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-header('Content-Disposition: attachment; filename="despliegue_informe.xlsx"');
-header('Content-Length: ' . strlen($xlsx));
+header('Content-Disposition: attachment; filename="despliegue_informe' . $sufijo . '.xlsx"');
 header('Cache-Control: no-store');
-header('Content-Transfer-Encoding: binary');
 echo $xlsx;
