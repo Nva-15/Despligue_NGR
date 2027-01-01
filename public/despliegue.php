@@ -149,6 +149,7 @@ ob_start();
                 </select>
             </label>
             <label class="flex items-center gap-2 text-sm text-stone-600"><input type="checkbox" id="autoReanudar" class="h-4 w-4 rounded border-stone-300" checked> Reanudar automáticamente</label>
+            <label class="flex items-center gap-2 text-sm text-stone-600"><input type="checkbox" id="incluirDetalle" class="h-4 w-4 rounded border-stone-300" checked> Incluir datos/salida en el informe</label>
             <span class="flex-1"></span>
             <button type="button" id="btnCancelar" class="btn-sm hidden rounded-lg border border-red-300 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50"><i class="bi bi-stop-circle"></i> Cancelar</button>
             <button type="button" id="btnContinuar" class="btn-primary btn-sm hidden"><i class="bi bi-play-fill"></i> Continuar (<span id="nPend">0</span>)</button>
@@ -180,6 +181,7 @@ ob_start();
         var btnCont = document.getElementById('btnContinuar'), nPend = document.getElementById('nPend');
         var btnCancelar = document.getElementById('btnCancelar');
         var autoReanudar = document.getElementById('autoReanudar');
+        var incluirDetalle = document.getElementById('incluirDetalle');
         var autoTimer = null, autoStall = 0, ultimoPend = Infinity;
         var selConc = document.getElementById('concurrencia');
         var fBtns = Array.prototype.slice.call(document.querySelectorAll('.fBtn')), fTodos = document.getElementById('fTodos'), fOk = document.getElementById('fOk'), fErr = document.getElementById('fErr'), pVacio = document.getElementById('pVacio');
@@ -362,10 +364,25 @@ ob_start();
             persistir(); renderLista(); pintar();
             correr(f.slice());
         }
+        function textoDetalle(r) {
+            if (r.columnas && r.columnas.length) {
+                var lineas = [r.columnas.join(' | ')];
+                (r.filas || []).forEach(function (f) { lineas.push(r.columnas.map(function (c) { return f[c] == null ? '' : f[c]; }).join(' | ')); });
+                var extra = (r.mensaje || '').trim();
+                return lineas.join('\n') + (extra ? '\n(' + extra + ')' : '');
+            }
+            return (r.salida || r.mensaje || '').trim();
+        }
         function exportar() {
             var arr = mostrados();
             if (!arr.length) { alert('No hay resultados para exportar en este filtro.'); return; }
-            var filas = arr.map(function (r) { return [r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()]; });
+            var detalle = incluirDetalle.checked;
+            var encabezados = detalle ? ['Tienda', 'IP', 'Estado', 'Mensaje', 'Detalle'] : ['Tienda', 'IP', 'Estado', 'Mensaje'];
+            var filas = arr.map(function (r) {
+                var base = [r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()];
+                if (detalle) { base.push(textoDetalle(r)); }
+                return base;
+            });
             var ifr = document.getElementById('dlFrame');
             if (!ifr) { ifr = document.createElement('iframe'); ifr.id = 'dlFrame'; ifr.name = 'dlFrame'; ifr.style.display = 'none'; document.body.appendChild(ifr); }
             var form = document.createElement('form');
@@ -373,7 +390,7 @@ ob_start();
             function campo(n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; form.appendChild(i); }
             campo('csrf', csrf);
             campo('tipo', fEstado);
-            campo('datos', JSON.stringify({ encabezados: ['Tienda', 'IP', 'Estado', 'Mensaje'], filas: filas }));
+            campo('datos', JSON.stringify({ encabezados: encabezados, filas: filas }));
             document.body.appendChild(form);
             form.submit();
             setTimeout(function () { document.body.removeChild(form); }, 2000);
