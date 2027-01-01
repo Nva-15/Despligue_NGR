@@ -126,7 +126,8 @@ function despliegue_ps_remoto(string $ip, string $usuario, string $pass, array $
             $argsPs = $zip ? " -ArgumentList '', 0, $forzar" : '';
             $cuerpo = $copiaZip
                 . "  \$out = Invoke-Command -Session \$s -FilePath \$env:DEPLOY_SCRIPT$argsPs\n"
-                . "  \$out | Out-String | Write-Output\n";
+                . "  \$log = Invoke-Command -Session \$s -ScriptBlock { Get-ChildItem 'C:\\ProgramData\\DespliegueNGR' -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath \$_.FullName -Raw } }\n"
+                . "  if (\$log) { \$log | Write-Output } else { \$out | Out-String | Write-Output }\n";
         }
     } else {
         return ['ok' => false, 'salida' => 'Acción no válida.'];
