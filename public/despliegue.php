@@ -368,10 +368,9 @@ ob_start();
                 persistir(); renderLista(); pintar();
                 bombear();
             }
-            function fallo() {
-                activos--;
-                persistir(); renderLista(); pintar();
-                bombear();
+            function errorRes(i, mensaje, salida) {
+                var t = tiendasJob[i] || {};
+                return { i: i, tienda: t.tienda || ('Tienda #' + (i + 1)), ip: t.ip || '', ok: false, mensaje: mensaje, salida: salida };
             }
             function bombear() {
                 if (cortado || cancelado) { if (activos === 0) { ejecutando = false; pintar(); } return; }
@@ -385,9 +384,22 @@ ob_start();
                         ctrls.push(ctrl);
                         var to = setTimeout(function () { ctrl.abort(); }, timeoutMs);
                         fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
-                            .then(function (r) { clearTimeout(to); return r.json(); })
-                            .then(function (r) { delete enProceso[i]; terminoUno(r); })
-                            .catch(function () { clearTimeout(to); delete enProceso[i]; fallo(); });
+                            .then(function (r) { clearTimeout(to); return r.text().then(function (t) { return { status: r.status, text: t }; }); })
+                            .then(function (o) {
+                                delete enProceso[i];
+                                var data = null;
+                                try { data = JSON.parse(o.text); } catch (e) {}
+                                if (data && (typeof data.i !== 'undefined' || data.error)) { terminoUno(data); }
+                                else { terminoUno(errorRes(i, 'Respuesta no válida (HTTP ' + o.status + ')', 'HTTP ' + o.status + '\n' + (o.text ? o.text.slice(0, 3000) : '(respuesta vacía)'))); }
+                            })
+                            .catch(function (err) {
+                                clearTimeout(to); delete enProceso[i];
+                                var ab = err && err.name === 'AbortError';
+                                if (ab && cancelado) { activos--; persistir(); renderLista(); pintar(); bombear(); return; }
+                                terminoUno(ab
+                                    ? errorRes(i, 'No respondió a tiempo', 'La tienda no respondió dentro de ' + Math.round(timeoutMs / 1000) + 's (posible cuelgue de WinRM o equipo inalcanzable).')
+                                    : errorRes(i, 'Error de conexión', 'No se pudo contactar al servidor del portal: ' + (err && err.message ? err.message : 'error de red') + '.'));
+                            });
                     })(cola.shift());
                 }
                 renderLista(); pintar();

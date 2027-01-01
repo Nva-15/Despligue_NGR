@@ -3,7 +3,19 @@
 require __DIR__ . '/../app/bootstrap.php';
 requerir_edicion();
 
+@ini_set('display_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
+
+$idxActual = (int) ($_GET['i'] ?? -1);
+register_shutdown_function(static function () use ($idxActual): void {
+    $e = error_get_last();
+    if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(['i' => $idxActual, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Error del servidor', 'salida' => 'PHP: ' . $e['message']]);
+    }
+});
 
 if (!csrf_validar($_GET['csrf'] ?? null)) {
     echo json_encode(['error' => 'Sesión expirada.']);
@@ -51,8 +63,11 @@ if (!$t) {
     exit;
 }
 
-$gdb = config_db_obtener($db, $config['cripto_clave']);
-$resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, $usuarioSesion);
-$resultado['i'] = $i;
-
-echo json_encode($resultado);
+try {
+    $gdb = config_db_obtener($db, $config['cripto_clave']);
+    $resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, $usuarioSesion);
+    $resultado['i'] = $i;
+    echo json_encode($resultado);
+} catch (Throwable $e) {
+    echo json_encode(['i' => $i, 'tienda' => $t['nombre'] ?? '—', 'ip' => (string) ($t['ip'] ?? ''), 'ok' => false, 'mensaje' => 'Error', 'salida' => 'Excepción: ' . $e->getMessage()]);
+}
