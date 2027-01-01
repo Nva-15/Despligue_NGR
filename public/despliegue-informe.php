@@ -15,8 +15,13 @@ $filas = $datos['filas'] ?? [];
 
 $xlsx = xlsx_escribir_tabla($encabezados, $filas);
 
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
+
 header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 header('Content-Disposition: attachment; filename="despliegue_informe.xlsx"');
 header('Content-Length: ' . strlen($xlsx));
 header('Cache-Control: no-store');
+header('Content-Transfer-Encoding: binary');
 echo $xlsx;
