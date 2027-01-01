@@ -104,8 +104,9 @@ function despliegue_ps_remoto(string $ip, string $usuario, string $pass, array $
                 . "    \$tn = 'NGR_Despliegue'\n"
                 . "    schtasks /Delete /TN \$tn /F 2>\$null | Out-Null\n"
                 . "    \$tr = 'powershell -NoProfile -ExecutionPolicy Bypass -File \"' + \$script + '\" ' + \$args\n"
-                . "    schtasks /Create /TN \$tn /TR \$tr /SC ONCE /ST 00:00 /RU SYSTEM /RL HIGHEST /F | Out-Null\n"
-                . "    schtasks /Run /TN \$tn | Out-Null\n"
+                . "    \$st = (Get-Date).AddMinutes(1).ToString('HH:mm')\n"
+                . "    schtasks /Create /TN \$tn /TR \$tr /SC ONCE /ST \$st /RU SYSTEM /RL HIGHEST /F 2>&1 | Out-Null\n"
+                . "    schtasks /Run /TN \$tn 2>&1 | Out-Null\n"
                 . "    \$fin = (Get-Date).AddSeconds(\$limite)\n"
                 . "    \$corriendo = \$true\n"
                 . "    while (\$corriendo -and (Get-Date) -lt \$fin) {\n"
@@ -180,6 +181,36 @@ function despliegue_ps_winrm(string $ip, string $usuario, string $pass, int $tim
     ];
 
     return despliegue_correr_ps($script, $env, $timeout);
+}
+
+function despliegue_peek_log(string $ip, string $usuario, string $pass, int $timeout = 25): array
+{
+    if (despliegue_powershell_bin() === null || trim($ip) === '' || trim($usuario) === '' || (string) $pass === '') {
+        return ['ok' => false, 'salida' => ''];
+    }
+
+    $script = "\$ErrorActionPreference='Stop'\n"
+        . "try {\n"
+        . "  \$sec = ConvertTo-SecureString \$env:DEPLOY_PWD -AsPlainText -Force\n"
+        . "  \$cred = New-Object System.Management.Automation.PSCredential(\$env:DEPLOY_USER, \$sec)\n"
+        . "  \$popt = New-PSSessionOption -OpenTimeout 15000 -OperationTimeout 20000 -CancelTimeout 3000\n"
+        . "  \$s = New-PSSession -ComputerName \$env:DEPLOY_HOST -Credential \$cred -SessionOption \$popt -ErrorAction Stop\n"
+        . "  \$txt = Invoke-Command -Session \$s -ScriptBlock { Get-ChildItem 'C:\\ProgramData\\DespliegueNGR' -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { Get-Content -LiteralPath \$_.FullName -Raw } }\n"
+        . "  Remove-PSSession \$s\n"
+        . "  if (\$txt) { Write-Output \$txt }\n"
+        . "} catch {}\n";
+
+    $env = [
+        'DEPLOY_PWD' => $pass,
+        'DEPLOY_USER' => despliegue_cuenta($usuario),
+        'DEPLOY_HOST' => $ip,
+        'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows',
+        'PATH' => getenv('PATH') ?: '',
+    ];
+
+    $r = despliegue_correr_ps($script, $env, $timeout);
+
+    return ['ok' => true, 'salida' => stripos($r['salida'], 'ERROR:') === 0 ? '' : $r['salida']];
 }
 
 function despliegue_correr_ps(string $script, array $env, int $timeout = 90): array

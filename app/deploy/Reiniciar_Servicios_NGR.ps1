@@ -88,5 +88,5 @@ Log ("        | Con falla ({0}): {1}" -f $Fallaron.Count, $txtFa)
 Log "Log: $LogFile"
 
 if ($Fallaron.Count -gt 0) { Log ("RESULTADO: {0} servicio(s) no quedaron en ejecucion: {1}." -f $Fallaron.Count, $txtFa); exit 1 }
-if ($Errores -gt 0) { Log ("RESULTADO: reiniciados con {0} aviso(s): {1}." -f $Errores, $txtRe); exit 0 }
-Log ("RESULTADO: reiniciados y en ejecucion: {0}." -f $txtRe); exit 0
+if ($Errores -gt 0) { Log ("RESULTADO: servicios reiniciados con {0} aviso(s): {1}." -f $Errores, $txtRe); exit 0 }
+Log ("RESULTADO: servicios reiniciados correctamente: {0}." -f $txtRe); exit 0

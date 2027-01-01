@@ -248,6 +248,9 @@ ob_start();
         var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>, clave = 'ngr_deploy_' + <?= json_encode($job['token']) ?>;
         var tiendasJob = <?= json_encode($jobInfo, JSON_UNESCAPED_UNICODE) ?>;
         var jobTipo = <?= json_encode($job['tipo']) ?>;
+        var jobModo = <?= json_encode($job['modo'] ?? 'winrm') ?>;
+        var peekEnabled = (jobTipo === 'pixelpos' || jobTipo === 'servicios') && jobModo === 'winrm';
+        var peekLive = {};
         var timeoutMs = jobTipo === 'pixelpos' ? 960000 : (jobTipo === 'servicios' ? 300000 : (jobTipo === 'backup' ? 600000 : 180000));
         var bar = document.getElementById('pBar'), hechasEl = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
@@ -319,8 +322,25 @@ ob_start();
         }
         function tarjetaProceso(i) {
             var t = tiendasJob[i] || {};
-            var html = '<div class="rounded-lg border border-amber-200 overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50"><span class="font-medium text-stone-800">' + esc(t.tienda || ('Tienda #' + (i + 1))) + ' <span class="text-xs text-stone-500">' + esc(t.ip || 's/IP') + '</span></span><span class="badge-amber inline-flex items-center gap-1"><i class="bi bi-arrow-repeat ngr-spin"></i> Procesando…</span></div><div class="px-3 py-2 text-xs text-stone-500">Conectando al equipo, espera la respuesta…</div></div>';
+            var live = peekLive[i];
+            var cuerpo = live
+                ? '<pre class="preLive max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(live) + '</pre>'
+                : '<div class="px-3 py-2 text-xs text-stone-500">Conectando al equipo, espera la respuesta…</div>';
+            var html = '<div class="rounded-lg border border-amber-200 overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50"><span class="font-medium text-stone-800">' + esc(t.tienda || ('Tienda #' + (i + 1))) + ' <span class="text-xs text-stone-500">' + esc(t.ip || 's/IP') + '</span></span><span class="badge-amber inline-flex items-center gap-1"><i class="bi bi-arrow-repeat ngr-spin"></i> Procesando…</span></div>' + cuerpo + '</div>';
             var div = document.createElement('div'); div.innerHTML = html; return div.firstChild;
+        }
+        function peekLoop(i) {
+            if (!peekEnabled || !enProceso[i] || res[i]) return;
+            var pc = new AbortController();
+            var pto = setTimeout(function () { pc.abort(); }, 20000);
+            fetch('despliegue-peek.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: pc.signal })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    clearTimeout(pto);
+                    if (enProceso[i] && !res[i] && d && d.salida) { peekLive[i] = d.salida; renderLista(); }
+                    if (enProceso[i] && !res[i]) setTimeout(function () { peekLoop(i); }, 2500);
+                })
+                .catch(function () { clearTimeout(pto); if (enProceso[i] && !res[i]) setTimeout(function () { peekLoop(i); }, 3000); });
         }
         function renderLista() {
             var arr = listaItems();
@@ -330,6 +350,7 @@ ob_start();
             var ini = (rPag - 1) * rTam;
             lista.innerHTML = '';
             arr.slice(ini, ini + rTam).forEach(function (r) { lista.appendChild(r.__proc ? tarjetaProceso(r.i) : tarjetaNodo(r)); });
+            lista.querySelectorAll('.preLive').forEach(function (p) { p.scrollTop = p.scrollHeight; });
             pVacio.classList.toggle('hidden', arr.length !== 0);
             rActual.textContent = rPag; rTotal.textContent = paginas;
             rPrev.disabled = rPag <= 1; rNext.disabled = rPag >= paginas;
@@ -364,7 +385,7 @@ ob_start();
             function terminoUno(r) {
                 activos--;
                 if (r && r.error) { cortado = true; estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; }
-                else if (r && typeof r.i !== 'undefined') { res[r.i] = r; if (ejecutando) rPag = 1; }
+                else if (r && typeof r.i !== 'undefined') { res[r.i] = r; delete peekLive[r.i]; if (ejecutando) rPag = 1; }
                 persistir(); renderLista(); pintar();
                 bombear();
             }
@@ -379,6 +400,7 @@ ob_start();
                     (function (i) {
                         activos++;
                         enProceso[i] = true;
+                        if (peekEnabled) setTimeout(function () { peekLoop(i); }, 1500);
                         if (ejecutando) rPag = 1;
                         var ctrl = new AbortController();
                         ctrls.push(ctrl);
