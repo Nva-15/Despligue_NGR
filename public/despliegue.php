@@ -279,8 +279,8 @@ ob_start();
             if (ejecutando) { var enCurso = enProcesoLista().length; estado.innerHTML = '<i class="bi bi-arrow-repeat ngr-spin"></i> Ejecutando… (' + enCurso + ' en curso · ' + Math.max(0, pend - enCurso) + ' en cola)'; estado.className = 'font-medium text-stone-700'; }
             else if (cancelado && pend > 0) { estado.innerHTML = '<i class="bi bi-stop-circle"></i> Cancelado · ' + pend + ' pendiente(s)'; estado.className = 'font-medium text-red-700'; }
             else if (pend) { estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa'; estado.className = 'font-medium text-amber-700'; }
-            else if (err > 0) { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado con ' + err + ' error(es)'; estado.className = 'font-medium text-amber-700'; }
-            else { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado'; estado.className = 'font-medium text-emerald-700'; }
+            else if (err > 0) { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado · ' + ok + ' correctas · ' + err + ' con error'; estado.className = 'font-medium text-amber-700'; }
+            else { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado · ' + ok + ' correctas'; estado.className = 'font-medium text-emerald-700'; }
         }
         function correr(cola) {
             ejecutando = true; cancelado = false; pintar();
