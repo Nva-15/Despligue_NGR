@@ -362,7 +362,7 @@ ob_start();
                 <span class="text-stone-400">·</span>
                 <span class="text-stone-500"><span id="conteoSel">0</span> sel. de <span id="conteoVis"><?= count($tiendas) ?></span></span>
             </div>
-            <div class="max-h-[22rem] space-y-1 overflow-auto p-3">
+            <div id="listaTiendas" class="min-h-[10rem] space-y-1 p-3">
                 <?php if (!$tiendas): ?>
                     <p class="p-4 text-sm text-stone-500">No hay tiendas.</p>
                 <?php endif; ?>
@@ -373,7 +373,15 @@ ob_start();
                         <span class="ml-auto text-xs tabular-nums text-stone-500"><?= e($t['ip'] ?: 'sin IP') ?></span>
                     </label>
                 <?php endforeach; ?>
+                <p id="sinResultados" class="hidden p-4 text-sm text-stone-500">Ninguna tienda coincide con la búsqueda.</p>
             </div>
+            <?php if ($tiendas): ?>
+                <div class="flex items-center justify-between gap-2 border-t border-stone-100 px-3 py-2 text-sm">
+                    <button type="button" id="pgPrev" class="btn-secondary btn-sm disabled:opacity-40"><i class="bi bi-chevron-left"></i> Anterior</button>
+                    <span class="text-stone-500">Página <span id="pgActual">1</span> de <span id="pgTotal">1</span></span>
+                    <button type="button" id="pgNext" class="btn-secondary btn-sm disabled:opacity-40">Siguiente <i class="bi bi-chevron-right"></i></button>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 </form>
@@ -404,30 +412,48 @@ ob_start();
 
 <script>
     (function () {
-        var chks = Array.prototype.slice.call(document.querySelectorAll('.chk-tienda:not([disabled])'));
+        var registros = Array.prototype.slice.call(document.querySelectorAll('#listaTiendas label')).map(function (lab) {
+            return { lab: lab, cb: lab.querySelector('.chk-tienda'), texto: lab.textContent.toLowerCase() };
+        }).filter(function (r) { return r.cb; });
+        var seleccionables = registros.filter(function (r) { return !r.cb.disabled; });
         var todas = document.getElementById('chkTodas');
         var conteo = document.getElementById('conteoSel');
-        function actualizar() {
-            conteo.textContent = chks.filter(function (c) { return c.checked; }).length;
-        }
-        todas.addEventListener('change', function () { chks.forEach(function (c) { if (c.closest('label').style.display !== 'none') c.checked = todas.checked; }); actualizar(); });
-        chks.forEach(function (c) { c.addEventListener('change', actualizar); });
-        actualizar();
-
-        var busca = document.getElementById('buscaTienda');
         var visc = document.getElementById('conteoVis');
-        if (busca) {
-            busca.addEventListener('input', function () {
-                var q = busca.value.trim().toLowerCase(), vis = 0;
-                chks.forEach(function (c) {
-                    var lab = c.closest('label');
-                    var ok = lab.textContent.toLowerCase().indexOf(q) !== -1;
-                    lab.style.display = ok ? '' : 'none';
-                    if (ok) vis++;
-                });
-                if (visc) visc.textContent = vis;
-            });
+        var busca = document.getElementById('buscaTienda');
+        var sinRes = document.getElementById('sinResultados');
+        var pgPrev = document.getElementById('pgPrev'), pgNext = document.getElementById('pgNext'), pgActual = document.getElementById('pgActual'), pgTotal = document.getElementById('pgTotal');
+        var tam = 20, pagina = 1, q = '';
+
+        function filtrados() { return q === '' ? registros : registros.filter(function (r) { return r.texto.indexOf(q) !== -1; }); }
+        function filtradosSel() { return filtrados().filter(function (r) { return !r.cb.disabled; }); }
+        function actualizar() { conteo.textContent = seleccionables.filter(function (r) { return r.cb.checked; }).length; }
+        function sincronizarTodas() {
+            var fs = filtradosSel();
+            todas.checked = fs.length > 0 && fs.every(function (r) { return r.cb.checked; });
         }
+        function render() {
+            var fil = filtrados();
+            var paginas = Math.max(1, Math.ceil(fil.length / tam));
+            if (pagina > paginas) pagina = paginas;
+            if (pagina < 1) pagina = 1;
+            registros.forEach(function (r) { r.lab.style.display = 'none'; });
+            var ini = (pagina - 1) * tam;
+            fil.slice(ini, ini + tam).forEach(function (r) { r.lab.style.display = ''; });
+            if (visc) visc.textContent = fil.length;
+            if (sinRes) sinRes.classList.toggle('hidden', fil.length !== 0);
+            if (pgActual) pgActual.textContent = pagina;
+            if (pgTotal) pgTotal.textContent = paginas;
+            if (pgPrev) pgPrev.disabled = pagina <= 1;
+            if (pgNext) pgNext.disabled = pagina >= paginas;
+            sincronizarTodas();
+        }
+        todas.addEventListener('change', function () { filtradosSel().forEach(function (r) { r.cb.checked = todas.checked; }); actualizar(); });
+        seleccionables.forEach(function (r) { r.cb.addEventListener('change', function () { actualizar(); sincronizarTodas(); }); });
+        if (busca) busca.addEventListener('input', function () { q = busca.value.trim().toLowerCase(); pagina = 1; render(); });
+        if (pgPrev) pgPrev.addEventListener('click', function () { if (pagina > 1) { pagina--; render(); } });
+        if (pgNext) pgNext.addEventListener('click', function () { pagina++; render(); });
+        actualizar();
+        render();
 
         var paneles = { copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]') };
         function pintar() {
@@ -438,7 +464,7 @@ ob_start();
         pintar();
 
         document.getElementById('formDespliegue').addEventListener('submit', function (e) {
-            var n = chks.filter(function (c) { return c.checked; }).length;
+            var n = seleccionables.filter(function (r) { return r.cb.checked; }).length;
             if (n === 0) { e.preventDefault(); alert('Selecciona al menos una tienda.'); return; }
             var v = document.querySelector('input[name=accion]:checked').value;
             if (!confirm('Vas a ejecutar "' + v + '" en ' + n + ' tienda(s). ¿Continuar?')) { e.preventDefault(); }
