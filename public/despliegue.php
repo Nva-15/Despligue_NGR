@@ -164,6 +164,83 @@ ob_start();
     <div class="alert-warning mb-4"><i class="bi bi-info-circle"></i><span>Este servidor no tiene PowerShell disponible, así que copiar archivos y correr scripts solo funcionará cuando el portal corra en el servidor Windows con WinRM. Las consultas SQL sí funcionan desde aquí.</span></div>
 <?php endif; ?>
 
+<?php $accesosOk = trim((string) $gdb['admin_usuario']) !== '' || trim((string) $gdb['db_usuario']) !== ''; ?>
+<details class="card mb-4" <?= $accesosOk ? '' : 'open' ?>>
+    <summary class="card-header flex cursor-pointer select-none items-center justify-between">
+        <h3 class="card-title"><i class="bi bi-database-lock text-vino-700"></i> Accesos globales · usuario y clave de administrador, caja y base de datos</h3>
+        <span class="<?= $accesosOk ? 'badge-green' : 'badge-amber' ?>"><i class="bi bi-<?= $accesosOk ? 'check-circle' : 'exclamation-triangle' ?>"></i> <?= $accesosOk ? 'Configurado' : 'Falta configurar' ?></span>
+    </summary>
+    <form method="post">
+        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="form" value="db">
+        <div class="card-body space-y-5 border-t border-stone-100">
+            <div class="alert-info"><i class="bi bi-info-circle"></i><span>Se configura una sola vez y sirve para todas las tiendas. Las claves se guardan cifradas; déjalas en blanco para conservar la actual.</span></div>
+
+            <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Cuenta administrador (.\administrador)</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="admin_usuario" class="label">Usuario administrador</label>
+                        <input id="admin_usuario" name="admin_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['admin_usuario']) ?>" placeholder="administrador">
+                    </div>
+                    <div>
+                        <label for="admin_clave" class="label">Clave administrador <?= $gdb['tiene_admin'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                        <input id="admin_clave" name="admin_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_admin'] ? '••••••••' : '' ?>">
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Cuenta caja (.\caja)</p>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="caja_usuario" class="label">Usuario caja</label>
+                        <input id="caja_usuario" name="caja_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['caja_usuario']) ?>" placeholder="caja">
+                    </div>
+                    <div>
+                        <label for="caja_clave" class="label">Clave caja <?= $gdb['tiene_caja'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                        <input id="caja_clave" name="caja_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_caja'] ? '••••••••' : '' ?>">
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Base de datos del equipo</p>
+                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                        <label for="db_motor" class="label">Motor</label>
+                        <select id="db_motor" name="db_motor" class="select">
+                            <?php foreach (['mysql' => 'MySQL / MariaDB', 'sqlsrv' => 'SQL Server', 'pgsql' => 'PostgreSQL', 'firebird' => 'Firebird'] as $k => $v): ?>
+                                <option value="<?= $k ?>" <?= $gdb['db_motor'] === $k ? 'selected' : '' ?>><?= e($v) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="db_puerto" class="label">Puerto</label>
+                        <input id="db_puerto" name="db_puerto" type="number" class="input" value="<?= e((string) $gdb['db_puerto']) ?>" placeholder="3306">
+                    </div>
+                    <div>
+                        <label for="db_nombre" class="label">Base de datos</label>
+                        <input id="db_nombre" name="db_nombre" type="text" class="input" value="<?= e((string) $gdb['db_nombre']) ?>">
+                    </div>
+                    <div>
+                        <label for="db_usuario" class="label">Usuario DB</label>
+                        <input id="db_usuario" name="db_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['db_usuario']) ?>">
+                    </div>
+                    <div>
+                        <label for="db_clave" class="label">Clave DB <?= $gdb['tiene_clave'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
+                        <input id="db_clave" name="db_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_clave'] ? '••••••••' : '' ?>">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end">
+                <button type="submit" class="btn-primary"><i class="bi bi-save"></i> Guardar accesos</button>
+            </div>
+        </div>
+    </form>
+</details>
+
 <?php if ($resultados): ?>
     <div class="card mb-4">
         <div class="card-header"><h3 class="card-title"><i class="bi bi-list-check text-vino-700"></i> Resultado (<?= count($resultados) ?>)</h3></div>
@@ -289,74 +366,6 @@ ob_start();
                         <span class="ml-auto text-xs tabular-nums text-stone-500"><?= e($t['ip'] ?: 'sin IP') ?></span>
                     </label>
                 <?php endforeach; ?>
-            </div>
-        </div>
-    </div>
-</form>
-
-<form method="post" class="card mt-4" id="formDbGlobal">
-    <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-    <input type="hidden" name="form" value="db">
-    <div class="card-header"><h3 class="card-title"><i class="bi bi-database-lock text-vino-700"></i> Accesos globales (iguales para todas las tiendas)</h3></div>
-    <div class="card-body space-y-5">
-        <div class="alert-info"><i class="bi bi-info-circle"></i><span>Usuarios y claves que el portal usa para conectarse a todos los equipos. Si una tienda tiene credenciales propias en su ficha, esas mandan. Las claves se guardan cifradas; déjalas en blanco para conservarlas.</span></div>
-
-        <div>
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Cuenta administrador (.\administrador)</p>
-            <div class="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <label for="admin_usuario" class="label">Usuario administrador</label>
-                    <input id="admin_usuario" name="admin_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['admin_usuario']) ?>" placeholder="administrador">
-                </div>
-                <div>
-                    <label for="admin_clave" class="label">Clave administrador <?= $gdb['tiene_admin'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
-                    <input id="admin_clave" name="admin_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_admin'] ? '••••••••' : '' ?>">
-                </div>
-            </div>
-        </div>
-
-        <div>
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Cuenta caja (.\caja)</p>
-            <div class="grid gap-4 sm:grid-cols-2">
-                <div>
-                    <label for="caja_usuario" class="label">Usuario caja</label>
-                    <input id="caja_usuario" name="caja_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['caja_usuario']) ?>" placeholder="caja">
-                </div>
-                <div>
-                    <label for="caja_clave" class="label">Clave caja <?= $gdb['tiene_caja'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
-                    <input id="caja_clave" name="caja_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_caja'] ? '••••••••' : '' ?>">
-                </div>
-            </div>
-        </div>
-
-        <p class="text-xs font-semibold uppercase tracking-wide text-stone-400">Base de datos del equipo</p>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-                <label for="db_motor" class="label">Motor</label>
-                <select id="db_motor" name="db_motor" class="select">
-                    <?php foreach (['mysql' => 'MySQL / MariaDB', 'sqlsrv' => 'SQL Server', 'pgsql' => 'PostgreSQL', 'firebird' => 'Firebird'] as $k => $v): ?>
-                        <option value="<?= $k ?>" <?= $gdb['db_motor'] === $k ? 'selected' : '' ?>><?= e($v) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div>
-                <label for="db_puerto" class="label">Puerto</label>
-                <input id="db_puerto" name="db_puerto" type="number" class="input" value="<?= e((string) $gdb['db_puerto']) ?>" placeholder="3306">
-            </div>
-            <div>
-                <label for="db_nombre" class="label">Base de datos</label>
-                <input id="db_nombre" name="db_nombre" type="text" class="input" value="<?= e((string) $gdb['db_nombre']) ?>">
-            </div>
-            <div>
-                <label for="db_usuario" class="label">Usuario DB</label>
-                <input id="db_usuario" name="db_usuario" type="text" class="input" autocomplete="off" value="<?= e((string) $gdb['db_usuario']) ?>">
-            </div>
-            <div>
-                <label for="db_clave" class="label">Clave DB <?= $gdb['tiene_clave'] ? '<span class="text-emerald-600 text-xs">· guardada</span>' : '' ?></label>
-                <input id="db_clave" name="db_clave" type="password" class="input" autocomplete="new-password" placeholder="<?= $gdb['tiene_clave'] ? '••••••••' : '' ?>">
-            </div>
-            <div class="flex items-end">
-                <button type="submit" class="btn-secondary"><i class="bi bi-save"></i> Guardar acceso</button>
             </div>
         </div>
     </div>
