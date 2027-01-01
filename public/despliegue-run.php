@@ -37,6 +37,12 @@ if ($i < 0 || $i >= count($ids)) {
     exit;
 }
 
+$usuarioSesion = auth_usuario();
+
+if (function_exists('session_write_close')) {
+    session_write_close();
+}
+
 $t = tienda_obtener($db, (int) $ids[$i]);
 if (!$t) {
     echo json_encode(['i' => $i, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Tienda no encontrada', 'salida' => 'Tienda no encontrada.']);
@@ -44,7 +50,7 @@ if (!$t) {
 }
 
 $gdb = config_db_obtener($db, $config['cripto_clave']);
-$resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, auth_usuario());
+$resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, $usuarioSesion);
 $resultado['i'] = $i;
 
 echo json_encode($resultado);

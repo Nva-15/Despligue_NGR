@@ -134,6 +134,7 @@ ob_start();
                 </select>
             </label>
             <span class="flex-1"></span>
+            <button type="button" id="btnContinuar" class="btn-primary btn-sm hidden"><i class="bi bi-play-fill"></i> Continuar (<span id="nPend">0</span>)</button>
             <button type="button" id="btnReintentar" class="btn-secondary btn-sm hidden"><i class="bi bi-arrow-clockwise"></i> Reintentar errores (<span id="nErr2">0</span>)</button>
             <button type="button" id="btnExportar" class="btn-secondary btn-sm"><i class="bi bi-file-earmark-excel"></i> Exportar informe (Excel)</button>
         </div>
@@ -158,6 +159,7 @@ ob_start();
         var bar = document.getElementById('pBar'), hechasEl = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
+        var btnCont = document.getElementById('btnContinuar'), nPend = document.getElementById('nPend');
         var selConc = document.getElementById('concurrencia');
         var fBtns = Array.prototype.slice.call(document.querySelectorAll('.fBtn')), fTodos = document.getElementById('fTodos'), fOk = document.getElementById('fOk'), fErr = document.getElementById('fErr'), pVacio = document.getElementById('pVacio');
         var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos';
@@ -229,6 +231,9 @@ ob_start();
             okc.textContent = ok; errc.textContent = err; hechasEl.textContent = arr.length;
             bar.style.width = Math.round(arr.length / total * 100) + '%';
             nErr2.textContent = err;
+            var pend = pendientes().length;
+            nPend.textContent = pend;
+            btnCont.classList.toggle('hidden', !(pend > 0 && !ejecutando));
             fTodos.textContent = arr.length; fOk.textContent = ok; fErr.textContent = err;
             fBtns.forEach(function (bt) {
                 var act = bt.getAttribute('data-f') === fEstado;
@@ -246,7 +251,12 @@ ob_start();
             function terminoUno(r) {
                 activos--;
                 if (r && r.error) { cortado = true; estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; }
-                else if (r) { res[r.i] = r; if (ejecutando) rPag = Math.max(1, Math.ceil(mostrados().length / rTam)); }
+                else if (r && typeof r.i !== 'undefined') { res[r.i] = r; if (ejecutando) rPag = Math.max(1, Math.ceil(mostrados().length / rTam)); }
+                persistir(); renderLista(); pintar();
+                bombear();
+            }
+            function fallo() {
+                activos--;
                 persistir(); renderLista(); pintar();
                 bombear();
             }
@@ -255,14 +265,17 @@ ob_start();
                 if (!cola.length) { if (activos === 0) { ejecutando = false; persistir(); pintar(); } return; }
                 while (!cortado && cola.length && activos < concurrencia()) {
                     var i = cola.shift(); activos++;
-                    fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf))
-                        .then(function (r) { return r.json(); })
+                    var ctrl = new AbortController();
+                    var to = setTimeout(function () { ctrl.abort(); }, 180000);
+                    fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
+                        .then(function (r) { clearTimeout(to); return r.json(); })
                         .then(terminoUno)
-                        .catch(function () { activos--; cortado = true; estado.textContent = 'Error de red, usa Reintentar.'; estado.className = 'font-medium text-red-700'; if (activos === 0) { ejecutando = false; pintar(); } });
+                        .catch(function () { clearTimeout(to); fallo(); });
                 }
             }
             bombear();
         }
+        function continuar() { if (!ejecutando && pendientes().length) correr(pendientes()); }
         function reintentar() {
             var f = fallidos();
             if (!f.length || ejecutando) return;
@@ -290,6 +303,7 @@ ob_start();
         rPrev.addEventListener('click', function () { if (rPag > 1) { rPag--; renderLista(); } });
         rNext.addEventListener('click', function () { rPag++; renderLista(); });
         fBtns.forEach(function (bt) { bt.addEventListener('click', function () { fEstado = bt.getAttribute('data-f'); rPag = 1; renderLista(); pintar(); }); });
+        btnCont.addEventListener('click', continuar);
         btnReint.addEventListener('click', reintentar);
         btnExport.addEventListener('click', exportar);
         document.getElementById('btnVolver').addEventListener('click', function () {
