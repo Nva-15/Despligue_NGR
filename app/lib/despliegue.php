@@ -300,7 +300,7 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
 {
     $accion = $job['tipo'];
 
-    $puertoChk = $accion === 'sql'
+    $puertoChk = in_array($accion, ['sql', 'backup'], true)
         ? ((int) ($gdb['db_puerto'] ?? 0) ?: 3306)
         : ($accion === 'winrm' ? 135 : 5985);
     if (!despliegue_alcanzable((string) $t['ip'], $puertoChk)) {
@@ -324,6 +324,22 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
         despliegue_registrar($db, $usuarioSesion, $t, 'sql', null, $sql, $r['ok'], $r['mensaje']);
 
         return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => $r['mensaje'], 'columnas' => $r['columnas'] ?? [], 'filas' => $r['filas'] ?? [], 'salida' => $r['mensaje']];
+    }
+
+    if ($accion === 'backup') {
+        $efectiva = [
+            'db_motor' => $gdb['db_motor'],
+            'db_host' => $t['ip'],
+            'db_puerto' => $gdb['db_puerto'],
+            'db_nombre' => $gdb['db_nombre'],
+            'db_usuario' => $gdb['db_usuario'],
+            'db_clave' => $gdb['db_clave'],
+        ];
+        $tablas = backup_tablas_parse((string) $job['sql']);
+        $r = backup_ejecutar($efectiva, (string) $t['ip'], $tablas, (string) $job['token'], (string) $t['nombre']);
+        despliegue_registrar($db, $usuarioSesion, $t, 'backup', null, 'Backup de tablas: ' . implode(', ', $tablas), $r['ok'], $r['salida']);
+
+        return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => $r['ok'], 'mensaje' => $r['mensaje'], 'salida' => $r['salida']];
     }
 
     $deployDir = dirname(__DIR__) . '/deploy/';

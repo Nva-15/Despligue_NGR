@@ -47,10 +47,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'La sesión expiró, intente nuevamente.';
     } else {
         $ids = array_values(array_filter(array_map('intval', (array) ($_POST['tiendas'] ?? []))));
-        $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql', 'winrm', 'pixelpos', 'servicios'], true) ? $_POST['accion'] : '';
+        $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql', 'winrm', 'pixelpos', 'servicios', 'backup'], true) ? $_POST['accion'] : '';
         $cuenta = in_array($_POST['cuenta'] ?? 'auto', ['auto', 'admin', 'caja'], true) ? $_POST['cuenta'] : 'auto';
         $modo = in_array($_POST['modo'] ?? 'winrm', ['winrm', 'tarea'], true) ? $_POST['modo'] : 'winrm';
         $cuando = ($_POST['cuando'] ?? 'ahora') === 'programar' ? 'programar' : 'ahora';
+        $datosSql = ($_POST['accion'] ?? '') === 'backup' ? trim($_POST['backup_tablas'] ?? '') : trim($_POST['sql_texto'] ?? '');
         $usuarioSesion = auth_usuario();
 
         if (!$ids) {
@@ -95,6 +96,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif ($accion === 'sql' && trim($_POST['sql_texto'] ?? '') === '') {
                 $error = 'Escriba la consulta SQL.';
+            } elseif ($accion === 'backup' && trim($_POST['backup_tablas'] ?? '') === '') {
+                $error = 'Indique al menos una tabla a respaldar.';
             }
 
             if (!$error && $cuando === 'programar') {
@@ -128,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'origen_nombre' => $origenNombre,
                         'ext' => $ext,
                         'destino' => trim($_POST['destino'] ?? ''),
-                        'sql_texto' => trim($_POST['sql_texto'] ?? ''),
+                        'sql_texto' => $datosSql,
                         'ids' => $ids,
                         'programado_en' => date('Y-m-d H:i:s', $ts),
                         'usuario_id' => $usuarioSesion['id'] ?? null,
@@ -150,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'origen' => $origenTmp,
                     'ext' => $ext,
                     'destino' => trim($_POST['destino'] ?? ''),
-                    'sql' => trim($_POST['sql_texto'] ?? ''),
+                    'sql' => $datosSql,
                     'modo' => $modo,
                     'forzar' => !empty($_POST['forzar']) ? 1 : 0,
                     'ids' => $ids,
@@ -165,6 +168,7 @@ $proceso = isset($_GET['proceso']) && !empty($_SESSION['deploy_job']);
 $job = $_SESSION['deploy_job'] ?? null;
 $log = despliegue_log_listar($db, 40);
 $programaciones = programacion_listar($db);
+$backupRuns = backup_runs_listar();
 $psOk = despliegue_powershell_bin() !== null;
 
 $titulo = 'Despliegue';
@@ -244,7 +248,7 @@ ob_start();
         var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>, clave = 'ngr_deploy_' + <?= json_encode($job['token']) ?>;
         var tiendasJob = <?= json_encode($jobInfo, JSON_UNESCAPED_UNICODE) ?>;
         var jobTipo = <?= json_encode($job['tipo']) ?>;
-        var timeoutMs = jobTipo === 'pixelpos' ? 960000 : (jobTipo === 'servicios' ? 300000 : 180000);
+        var timeoutMs = jobTipo === 'pixelpos' ? 960000 : (jobTipo === 'servicios' ? 300000 : (jobTipo === 'backup' ? 600000 : 180000));
         var bar = document.getElementById('pBar'), hechasEl = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
@@ -600,6 +604,7 @@ ob_start();
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="copiar" class="accent-vino-700"> <i class="bi bi-files"></i> Copiar archivo</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="script" class="accent-vino-700"> <i class="bi bi-terminal"></i> Script .ps1/.bat</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="sql" class="accent-vino-700"> <i class="bi bi-database"></i> Consulta SQL</label>
+                        <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="backup" class="accent-vino-700"> <i class="bi bi-hdd-stack"></i> Backup de tablas</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="winrm" class="accent-vino-700"> <i class="bi bi-pc-display"></i> Preparar WinRM</label>
                     </div>
                 </div>
@@ -652,6 +657,15 @@ ob_start();
                     <div>
                         <label for="sql_texto" class="label">Consulta o update SQL</label>
                         <textarea id="sql_texto" name="sql_texto" rows="5" class="textarea font-mono text-xs" placeholder="SELECT * FROM ventas  /  UPDATE config SET valor='x' WHERE clave='y'"></textarea>
+                    </div>
+                </div>
+
+                <div data-panel="backup" class="hidden space-y-3">
+                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Respalda las tablas indicadas de la base de datos de cada tienda (mismo acceso global que la consulta SQL). Cada tabla se guarda como un <b>.sql restaurable</b> en el portal, con el nombre <code>tienda_tabla_fecha-hora.sql</code>. Luego lo descargas como ZIP en la tarjeta <b>Backups</b>.</span></div>
+                    <div>
+                        <label for="backup_tablas" class="label">Tablas a respaldar</label>
+                        <textarea id="backup_tablas" name="backup_tablas" rows="5" class="textarea font-mono text-xs" placeholder="d_configuracion&#10;d_ngr_agregadores&#10;d_valida&#10;d_magento"></textarea>
+                        <p class="mt-1 text-xs text-stone-500">Una por línea o separadas por coma. Nombres con espacios o caracteres raros se omiten y se avisan.</p>
                     </div>
                 </div>
 
@@ -798,6 +812,31 @@ $estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 
     </div>
 </div>
 
+<?php $bkFmt = static function (int $b): string { if ($b >= 1048576) return round($b / 1048576, 1) . ' MB'; if ($b >= 1024) return round($b / 1024) . ' KB'; return $b . ' B'; }; ?>
+<div class="card mt-4">
+    <div class="card-header"><h3 class="card-title"><i class="bi bi-hdd-stack text-vino-700"></i> Backups de tablas</h3></div>
+    <div class="table-wrap">
+        <table class="table text-sm">
+            <thead><tr><th>Backup</th><th>Archivos</th><th>Tamaño</th><th>Fecha</th><th></th></tr></thead>
+            <tbody>
+                <?php if (!$backupRuns): ?>
+                    <tr><td colspan="5" class="py-6 text-center text-stone-400">Aún no hay backups generados.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($backupRuns as $r): ?>
+                        <tr>
+                            <td class="font-mono text-xs"><?= e($r['token']) ?></td>
+                            <td><?= (int) $r['archivos'] ?></td>
+                            <td><?= e($bkFmt((int) $r['tam'])) ?></td>
+                            <td><?= $r['fecha'] ? e(date('d/m/Y H:i', (int) $r['fecha'])) : '—' ?></td>
+                            <td class="text-right"><a class="btn-secondary btn-sm" href="despliegue-backup-zip.php?run=<?= urlencode((string) $r['token']) ?>"><i class="bi bi-download"></i> ZIP</a></td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="card mt-4">
     <div class="card-header"><h3 class="card-title"><i class="bi bi-clock-history text-vino-700"></i> Historial</h3></div>
     <div class="table-wrap">
@@ -902,7 +941,7 @@ $estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 
         actualizar();
         render();
 
-        var paneles = { pixelpos: document.querySelector('[data-panel=pixelpos]'), servicios: document.querySelector('[data-panel=servicios]'), copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]'), winrm: document.querySelector('[data-panel=winrm]') };
+        var paneles = { pixelpos: document.querySelector('[data-panel=pixelpos]'), servicios: document.querySelector('[data-panel=servicios]'), copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]'), backup: document.querySelector('[data-panel=backup]'), winrm: document.querySelector('[data-panel=winrm]') };
         var bloqueModo = document.getElementById('bloqueModo');
         function pintar() {
             var v = document.querySelector('input[name=accion]:checked').value;
@@ -927,7 +966,7 @@ $estTxt = ['pendiente' => 'Pendiente', 'en_proceso' => 'En proceso', 'hecho' => 
             var n = seleccionables.filter(function (r) { return r.cb.checked; }).length;
             if (n === 0) { e.preventDefault(); alert('Selecciona al menos una tienda.'); return; }
             var v = document.querySelector('input[name=accion]:checked').value;
-            var nombres = { pixelpos: 'Desplegar PixelPOS', servicios: 'Reiniciar servicios', copiar: 'Copiar archivo', script: 'Script .ps1/.bat', sql: 'Consulta SQL', winrm: 'Preparar WinRM' };
+            var nombres = { pixelpos: 'Desplegar PixelPOS', servicios: 'Reiniciar servicios', copiar: 'Copiar archivo', script: 'Script .ps1/.bat', sql: 'Consulta SQL', backup: 'Backup de tablas', winrm: 'Preparar WinRM' };
             if (esProgramar()) {
                 var f = document.getElementById('programado_en').value;
                 if (!f) { e.preventDefault(); alert('Indica la fecha y hora de la programación.'); return; }

@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+function backup_base(): string
+{
+    return dirname(__DIR__) . '/storage/backups';
+}
+
+function backup_token_seguro(string $s): string
+{
+    $s = preg_replace('/[^A-Za-z0-9_-]+/', '', $s) ?? '';
+
+    return $s !== '' ? $s : 'run';
+}
+
+function backup_nombre_seguro(string $s): string
+{
+    $s = preg_replace('/[^A-Za-z0-9_.-]+/', '_', $s) ?? '';
+
+    return trim($s, '_') ?: 'x';
+}
+
+function backup_dir_run(string $token): string
+{
+    return backup_base() . '/' . backup_token_seguro($token);
+}
+
+function backup_tablas_parse(string $texto): array
+{
+    $partes = preg_split('/[\r\n,;]+/', $texto) ?: [];
+    $salida = [];
+    foreach ($partes as $p) {
+        $p = trim($p);
+        if ($p !== '') {
+            $salida[] = $p;
+        }
+    }
+
+    return array_values(array_unique($salida));
+}
+
+function backup_conectar(array $cred, string $ipFallback): array
+{
+    $motor = $cred['db_motor'] ?: 'mysql';
+    $host = $cred['db_host'] ?: $ipFallback;
+    $puertoDef = ['mysql' => 3306, 'pgsql' => 5432, 'sqlsrv' => 1433, 'firebird' => 3050];
+    $puerto = (int) ($cred['db_puerto'] ?: ($puertoDef[$motor] ?? 3306));
+    $nombre = (string) ($cred['db_nombre'] ?? '');
+    $usuario = (string) ($cred['db_usuario'] ?? '');
+    $clave = (string) ($cred['db_clave'] ?? '');
+
+    if ($host === '' || $usuario === '') {
+        return ['pdo' => null, 'motor' => $motor, 'error' => 'Faltan datos de conexión a la base de datos (host o usuario) en los accesos globales.'];
+    }
+
+    switch ($motor) {
+        case 'sqlsrv':
+            $dsn = "sqlsrv:Server=$host,$puerto;Database=$nombre";
+            break;
+        case 'pgsql':
+            $dsn = "pgsql:host=$host;port=$puerto;dbname=$nombre";
+            break;
+        case 'firebird':
+            $dsn = "firebird:dbname=$host/$puerto:$nombre";
+            break;
+        default:
+            $dsn = "mysql:host=$host;port=$puerto;dbname=$nombre;charset=utf8mb4";
+    }
+
+    if (!in_array(explode(':', $dsn)[0], PDO::getAvailableDrivers(), true)) {
+        return ['pdo' => null, 'motor' => $motor, 'error' => "El servidor no tiene instalado el driver PDO para \"$motor\"."];
+    }
+
+    try {
+        $pdo = new PDO($dsn, $usuario, $clave, [PDO::ATTR_TIMEOUT => 10, PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+        return ['pdo' => $pdo, 'motor' => $motor, 'error' => null];
+    } catch (Throwable $e) {
+        return ['pdo' => null, 'motor' => $motor, 'error' => $e->getMessage()];
+    }
+}
+
+function backup_volcar_tabla(PDO $pdo, string $motor, string $tabla, string $ruta): array
+{
+    if (!preg_match('/^[A-Za-z0-9_$]+$/', $tabla)) {
+        return ['ok' => false, 'filas' => 0, 'error' => 'nombre de tabla no válido'];
+    }
+
+    $fh = @fopen($ruta, 'w');
+    if (!$fh) {
+        return ['ok' => false, 'filas' => 0, 'error' => 'no se pudo crear el archivo'];
+    }
+
+    try {
+        fwrite($fh, "-- Backup de la tabla `$tabla`\n-- Generado: " . date('Y-m-d H:i:s') . "\n\n");
+
+        if ($motor === 'mysql') {
+            $cre = $pdo->query("SHOW CREATE TABLE `$tabla`")->fetch(PDO::FETCH_NUM);
+            if ($cre && isset($cre[1])) {
+                fwrite($fh, "DROP TABLE IF EXISTS `$tabla`;\n" . $cre[1] . ";\n\n");
+            }
+            $destinoTabla = "`$tabla`";
+        } else {
+            $destinoTabla = $tabla;
+        }
+
+        $stmt = $pdo->query("SELECT * FROM $destinoTabla");
+        $filas = 0;
+        while (($fila = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
+            if ($filas === 0) {
+                $cols = array_keys($fila);
+                $colList = $motor === 'mysql'
+                    ? implode(', ', array_map(static fn ($c) => '`' . str_replace('`', '', $c) . '`', $cols))
+                    : implode(', ', $cols);
+            }
+            $vals = [];
+            foreach ($fila as $v) {
+                if ($v === null) {
+                    $vals[] = 'NULL';
+                } elseif (is_int($v) || is_float($v)) {
+                    $vals[] = (string) $v;
+                } else {
+                    $vals[] = $pdo->quote((string) $v);
+                }
+            }
+            fwrite($fh, "INSERT INTO $destinoTabla ($colList) VALUES (" . implode(', ', $vals) . ");\n");
+            $filas++;
+        }
+
+        fwrite($fh, "\n-- $filas fila(s)\n");
+        fclose($fh);
+
+        return ['ok' => true, 'filas' => $filas, 'error' => null];
+    } catch (Throwable $e) {
+        if (is_resource($fh)) {
+            fclose($fh);
+        }
+        @unlink($ruta);
+
+        return ['ok' => false, 'filas' => 0, 'error' => $e->getMessage()];
+    }
+}
+
+function backup_ejecutar(array $cred, string $ip, array $tablas, string $token, string $prefijoTienda): array
+{
+    if (!$tablas) {
+        return ['ok' => false, 'mensaje' => 'No se indicaron tablas.', 'salida' => 'No se indicaron tablas a respaldar.'];
+    }
+
+    $con = backup_conectar($cred, $ip);
+    if (!$con['pdo']) {
+        return ['ok' => false, 'mensaje' => 'Sin conexión a la BD', 'salida' => $con['error']];
+    }
+
+    $dir = backup_dir_run($token);
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        return ['ok' => false, 'mensaje' => 'Error de almacenamiento', 'salida' => 'No se pudo crear la carpeta de backups en el portal.'];
+    }
+
+    $sello = date('Ymd_Hi');
+    $prefijo = backup_nombre_seguro($prefijoTienda);
+    $hechas = 0;
+    $errores = 0;
+    $lineas = [];
+
+    foreach ($tablas as $tabla) {
+        $archivo = $dir . '/' . $prefijo . '_' . backup_nombre_seguro($tabla) . '_' . $sello . '.sql';
+        $r = backup_volcar_tabla($con['pdo'], $con['motor'], $tabla, $archivo);
+        if ($r['ok']) {
+            $hechas++;
+            $lineas[] = "OK   $tabla · {$r['filas']} fila(s) → " . basename($archivo);
+        } else {
+            $errores++;
+            $lineas[] = "ERROR $tabla · {$r['error']}";
+        }
+    }
+
+    $ok = $errores === 0 && $hechas > 0;
+    $mensaje = "$hechas tabla(s) OK" . ($errores ? " · $errores con error" : '');
+
+    return ['ok' => $ok, 'mensaje' => $mensaje, 'salida' => implode("\n", $lineas)];
+}
+
+function backup_runs_listar(): array
+{
+    $base = backup_base();
+    if (!is_dir($base)) {
+        return [];
+    }
+    $runs = [];
+    foreach (scandir($base) ?: [] as $d) {
+        if ($d === '.' || $d === '..') {
+            continue;
+        }
+        $ruta = $base . '/' . $d;
+        if (!is_dir($ruta)) {
+            continue;
+        }
+        $archivos = glob($ruta . '/*.sql') ?: [];
+        if (!$archivos) {
+            continue;
+        }
+        $tam = 0;
+        foreach ($archivos as $a) {
+            $tam += (int) @filesize($a);
+        }
+        $runs[] = ['token' => $d, 'archivos' => count($archivos), 'tam' => $tam, 'fecha' => @filemtime($ruta) ?: 0];
+    }
+    usort($runs, static fn ($a, $b) => $b['fecha'] <=> $a['fecha']);
+
+    return $runs;
+}
+
+function backup_run_zip(string $token): ?string
+{
+    $dir = backup_dir_run($token);
+    if (!is_dir($dir)) {
+        return null;
+    }
+    $archivos = glob($dir . '/*.sql') ?: [];
+    if (!$archivos) {
+        return null;
+    }
+    $bolsa = [];
+    foreach ($archivos as $a) {
+        $bolsa[basename($a)] = (string) @file_get_contents($a);
+    }
+
+    return xlsx_zip_crear($bolsa);
+}

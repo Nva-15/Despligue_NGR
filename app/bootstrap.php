@@ -19,6 +19,7 @@ require __DIR__ . '/lib/cripto.php';
 require __DIR__ . '/lib/despliegue.php';
 require __DIR__ . '/lib/programacion.php';
 require __DIR__ . '/lib/xlsx.php';
+require __DIR__ . '/lib/backup.php';
 require __DIR__ . '/lib/glpi.php';
 require __DIR__ . '/lib/migraciones.php';
 
