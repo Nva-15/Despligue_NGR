@@ -128,9 +128,30 @@ ob_start();
         var bar = document.getElementById('pBar'), hechas = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
         var ok = 0, err = 0;
         function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+        function textoCopia(r) {
+            var enc = r.tienda + ' (' + (r.ip || 's/IP') + ') · ' + (r.ok ? 'OK' : 'Error') + '\n';
+            if (r.columnas && r.columnas.length) {
+                var t = r.columnas.join('\t') + '\n';
+                r.filas.forEach(function (f) { t += r.columnas.map(function (c) { return f[c] == null ? '' : f[c]; }).join('\t') + '\n'; });
+                return enc + t + (r.mensaje || '');
+            }
+            return enc + (r.salida || r.mensaje || '');
+        }
+        function copiar(texto, btn) {
+            var hecho = function () { var o = btn.innerHTML; btn.innerHTML = '<i class="bi bi-check2"></i> Copiado'; setTimeout(function () { btn.innerHTML = o; }, 1500); };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(texto).then(hecho, function () { fallback(texto); hecho(); });
+            } else { fallback(texto); hecho(); }
+        }
+        function fallback(texto) {
+            var ta = document.createElement('textarea'); ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
         function tarjeta(r) {
             var cls = r.ok ? 'border-emerald-200' : 'border-red-200', hd = r.ok ? 'bg-emerald-50' : 'bg-red-50', bg = r.ok ? 'badge-green' : 'badge-red';
-            var html = '<div class="rounded-lg border ' + cls + ' overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 ' + hd + '"><span class="font-medium text-stone-800">' + esc(r.tienda) + ' <span class="text-xs text-stone-500">' + esc(r.ip || 's/IP') + '</span></span><span class="' + bg + '">' + (r.ok ? 'OK' : 'Error') + '</span></div>';
+            var html = '<div class="rounded-lg border ' + cls + ' overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 ' + hd + '"><span class="font-medium text-stone-800">' + esc(r.tienda) + ' <span class="text-xs text-stone-500">' + esc(r.ip || 's/IP') + '</span></span><div class="flex items-center gap-2"><button type="button" class="btnCopiar inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-0.5 text-xs text-stone-600 hover:bg-stone-50" title="Copiar mensaje"><i class="bi bi-clipboard"></i> Copiar</button><span class="' + bg + '">' + (r.ok ? 'OK' : 'Error') + '</span></div></div>';
             if (r.columnas && r.columnas.length) {
                 html += '<div class="table-wrap max-h-72 overflow-auto"><table class="table text-xs"><thead><tr>';
                 r.columnas.forEach(function (c) { html += '<th>' + esc(c) + '</th>'; });
@@ -138,10 +159,13 @@ ob_start();
                 r.filas.forEach(function (f) { html += '<tr>'; r.columnas.forEach(function (c) { html += '<td class="whitespace-nowrap">' + esc(f[c]) + '</td>'; }); html += '</tr>'; });
                 html += '</tbody></table></div><div class="px-3 py-1.5 text-xs text-stone-500">' + esc(r.mensaje) + '</div>';
             } else {
-                html += '<pre class="whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(r.salida || r.mensaje) + '</pre>';
+                html += '<pre class="max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(r.salida || r.mensaje) + '</pre>';
             }
             html += '</div>';
-            var div = document.createElement('div'); div.innerHTML = html; lista.prepend(div.firstChild);
+            var div = document.createElement('div'); div.innerHTML = html;
+            var nodo = div.firstChild;
+            nodo.querySelector('.btnCopiar').addEventListener('click', function () { copiar(textoCopia(r), this); });
+            lista.prepend(nodo);
         }
         function paso(i) {
             if (i >= total) {
