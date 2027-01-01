@@ -661,7 +661,7 @@ ob_start();
                 </div>
 
                 <div data-panel="backup" class="hidden space-y-3">
-                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Respalda las tablas indicadas de la base de datos de cada tienda (mismo acceso global que la consulta SQL). Cada tabla se guarda como un <b>.sql restaurable</b> en el portal, con el nombre <code>tienda_tabla_fecha-hora.sql</code>. Luego lo descargas como ZIP en la tarjeta <b>Backups</b>.</span></div>
+                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Respalda las tablas indicadas de la base de datos de cada tienda (mismo acceso global que la consulta SQL). Cada tabla se guarda como un <b>.sql que restaura solo los datos</b> (vacía la tabla y reinserta; no la crea ni la elimina), con el nombre <code>tienda_tabla_fecha-hora.sql</code>. Úsalo para revertir un UPDATE. Luego lo descargas como ZIP en la tarjeta <b>Backups</b>.</span></div>
                     <div>
                         <label for="backup_tablas" class="label">Tablas a respaldar</label>
                         <textarea id="backup_tablas" name="backup_tablas" rows="5" class="textarea font-mono text-xs" placeholder="d_configuracion&#10;d_ngr_agregadores&#10;d_valida&#10;d_magento"></textarea>

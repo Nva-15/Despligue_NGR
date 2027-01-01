@@ -93,20 +93,21 @@ function backup_volcar_tabla(PDO $pdo, string $motor, string $tabla, string $rut
     }
 
     try {
-        fwrite($fh, "-- Backup de la tabla `$tabla`\n-- Generado: " . date('Y-m-d H:i:s') . "\n\n");
+        $destinoTabla = $motor === 'mysql' ? "`$tabla`" : $tabla;
+
+        fwrite($fh, "-- Backup de datos de la tabla $destinoTabla\n");
+        fwrite($fh, "-- Generado: " . date('Y-m-d H:i:s') . "\n");
+        fwrite($fh, "-- Restaura SOLO los datos (vacia la tabla y reinserta). No crea ni elimina la tabla.\n\n");
 
         if ($motor === 'mysql') {
-            $cre = $pdo->query("SHOW CREATE TABLE `$tabla`")->fetch(PDO::FETCH_NUM);
-            if ($cre && isset($cre[1])) {
-                fwrite($fh, "DROP TABLE IF EXISTS `$tabla`;\n" . $cre[1] . ";\n\n");
-            }
-            $destinoTabla = "`$tabla`";
-        } else {
-            $destinoTabla = $tabla;
+            fwrite($fh, "SET FOREIGN_KEY_CHECKS=0;\n");
         }
+        fwrite($fh, "START TRANSACTION;\n");
+        fwrite($fh, "DELETE FROM $destinoTabla;\n");
 
         $stmt = $pdo->query("SELECT * FROM $destinoTabla");
         $filas = 0;
+        $colList = '';
         while (($fila = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
             if ($filas === 0) {
                 $cols = array_keys($fila);
@@ -128,6 +129,10 @@ function backup_volcar_tabla(PDO $pdo, string $motor, string $tabla, string $rut
             $filas++;
         }
 
+        fwrite($fh, "COMMIT;\n");
+        if ($motor === 'mysql') {
+            fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
+        }
         fwrite($fh, "\n-- $filas fila(s)\n");
         fclose($fh);
 
