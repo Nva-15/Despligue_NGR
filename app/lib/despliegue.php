@@ -189,7 +189,8 @@ function despliegue_correr_ps(string $script, array $env, int $timeout = 90): ar
     }
     $runnerPs = $runner . '.ps1';
     rename($runner, $runnerPs);
-    file_put_contents($runnerPs, $script);
+    $cabecera = "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\n\$OutputEncoding = [System.Text.Encoding]::UTF8\n";
+    file_put_contents($runnerPs, $cabecera . $script);
 
     $desc = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
     $cmd = [$bin, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $runnerPs];
@@ -401,6 +402,10 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
 
 function despliegue_registrar(PDO $db, ?array $usuario, array $tienda, string $accion, ?string $cuenta, string $detalle, bool $ok, string $salida): void
 {
+    $limpiar = static fn (string $s): string => function_exists('mb_scrub') ? mb_scrub($s, 'UTF-8') : (string) @iconv('UTF-8', 'UTF-8//IGNORE', $s);
+    $detalle = $limpiar($detalle);
+    $salida = $limpiar($salida);
+
     $db->prepare(
         'INSERT INTO despliegue_log (usuario_id, usuario_nombre, tienda_id, tienda_nombre, accion, cuenta, detalle, resultado, salida)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'

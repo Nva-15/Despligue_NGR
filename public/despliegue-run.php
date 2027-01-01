@@ -6,6 +6,22 @@ requerir_edicion();
 @ini_set('display_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
 
+function responder(array $d): void
+{
+    $j = json_encode($d, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($j === false) {
+        $j = json_encode([
+            'i' => $d['i'] ?? -1,
+            'tienda' => (string) ($d['tienda'] ?? '—'),
+            'ip' => (string) ($d['ip'] ?? ''),
+            'ok' => false,
+            'mensaje' => 'Salida ilegible',
+            'salida' => 'La salida del equipo no se pudo convertir a texto (codificación no válida).',
+        ], JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+    echo $j !== false ? $j : '{"ok":false,"mensaje":"Error","salida":"Respuesta no codificable."}';
+}
+
 $idxActual = (int) ($_GET['i'] ?? -1);
 register_shutdown_function(static function () use ($idxActual): void {
     $e = error_get_last();
@@ -13,18 +29,18 @@ register_shutdown_function(static function () use ($idxActual): void {
         if (!headers_sent()) {
             header('Content-Type: application/json; charset=utf-8');
         }
-        echo json_encode(['i' => $idxActual, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Error del servidor', 'salida' => 'PHP: ' . $e['message']]);
+        responder(['i' => $idxActual, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Error del servidor', 'salida' => 'PHP: ' . $e['message']]);
     }
 });
 
 if (!csrf_validar($_GET['csrf'] ?? null)) {
-    echo json_encode(['error' => 'Sesión expirada.']);
+    responder(['error' => 'Sesión expirada.']);
     exit;
 }
 
 $job = $_SESSION['deploy_job'] ?? null;
 if (!$job) {
-    echo json_encode(['error' => 'No hay un despliegue en curso.']);
+    responder(['error' => 'No hay un despliegue en curso.']);
     exit;
 }
 
@@ -39,7 +55,7 @@ $limpiar = function () use ($job): void {
 
 if (isset($_GET['fin'])) {
     $limpiar();
-    echo json_encode(['done' => true]);
+    responder(['done' => true]);
     exit;
 }
 
@@ -47,7 +63,7 @@ $i = (int) ($_GET['i'] ?? -1);
 $ids = $job['ids'];
 
 if ($i < 0 || $i >= count($ids)) {
-    echo json_encode(['done' => true]);
+    responder(['done' => true]);
     exit;
 }
 
@@ -59,7 +75,7 @@ if (function_exists('session_write_close')) {
 
 $t = tienda_obtener($db, (int) $ids[$i]);
 if (!$t) {
-    echo json_encode(['i' => $i, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Tienda no encontrada', 'salida' => 'Tienda no encontrada.']);
+    responder(['i' => $i, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Tienda no encontrada', 'salida' => 'Tienda no encontrada.']);
     exit;
 }
 
@@ -67,7 +83,7 @@ try {
     $gdb = config_db_obtener($db, $config['cripto_clave']);
     $resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, $usuarioSesion);
     $resultado['i'] = $i;
-    echo json_encode($resultado);
+    responder($resultado);
 } catch (Throwable $e) {
-    echo json_encode(['i' => $i, 'tienda' => $t['nombre'] ?? '—', 'ip' => (string) ($t['ip'] ?? ''), 'ok' => false, 'mensaje' => 'Error', 'salida' => 'Excepción: ' . $e->getMessage()]);
+    responder(['i' => $i, 'tienda' => $t['nombre'] ?? '—', 'ip' => (string) ($t['ip'] ?? ''), 'ok' => false, 'mensaje' => 'Error', 'salida' => 'Excepción: ' . $e->getMessage()]);
 }
