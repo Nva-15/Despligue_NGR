@@ -302,6 +302,56 @@ ob_start();
             try { document.execCommand('copy'); } catch (e) {}
             document.body.removeChild(ta);
         }
+        function parseServicios(txt) {
+            if (!txt) return null;
+            var orden = [], est = {}, resultado = '';
+            txt.split(/\r?\n/).forEach(function (ln) {
+                var body = ln.replace(/^\s*\[[0-9:\-\/ ]+\]\s*/, '');
+                var mr = body.match(/^RESULTADO:\s*(.+)$/i);
+                if (mr) { resultado = mr[1].trim().replace(/\.$/, ''); return; }
+                var m = body.match(/^\[([^\]]+)\]\s*(.+)$/);
+                if (!m) return;
+                var svc = m[1].trim(), rest = m[2].toLowerCase(), e = null;
+                if (/^cuenta/i.test(svc)) return;
+                if (/no existe|se omite/.test(rest)) e = 'omitido';
+                else if (/deteniendo/.test(rest)) e = 'deteniendo';
+                else if (/detenido/.test(rest)) e = 'detenido';
+                else if (/iniciando/.test(rest)) e = 'iniciando';
+                else if (/iniciado/.test(rest)) e = 'iniciado';
+                else if (/ok - en ejecuc|en ejecuc/.test(rest)) e = 'ok';
+                else if (/fallo|error/.test(rest)) e = 'fallo';
+                else if (/estado:/.test(rest)) e = (svc in est) ? est[svc] : 'pendiente';
+                if (e === null) return;
+                if (!(svc in est)) orden.push(svc);
+                est[svc] = e;
+            });
+            return orden.length ? { orden: orden, est: est, resultado: resultado } : null;
+        }
+        function tablaServicios(p) {
+            var badge = {
+                pendiente: ['En cola', 'bg-stone-100 text-stone-600'],
+                deteniendo: ['Deteniendo…', 'bg-amber-100 text-amber-700'],
+                detenido: ['Detenido', 'bg-stone-200 text-stone-700'],
+                iniciando: ['Iniciando…', 'bg-sky-100 text-sky-700'],
+                iniciado: ['Iniciado', 'bg-emerald-100 text-emerald-700'],
+                ok: ['En ejecución', 'bg-emerald-100 text-emerald-700'],
+                fallo: ['Falló', 'bg-red-100 text-red-700'],
+                omitido: ['No instalado', 'bg-stone-100 text-stone-400']
+            };
+            var h = '<div class="table-wrap max-h-80 overflow-auto"><table class="table text-xs w-full"><thead><tr><th class="text-left">Servicio</th><th class="text-left">Estado</th></tr></thead><tbody>';
+            var ordenados = p.orden.filter(function (s) { return p.est[s] !== 'omitido'; })
+                .concat(p.orden.filter(function (s) { return p.est[s] === 'omitido'; }));
+            ordenados.forEach(function (s) {
+                var b = badge[p.est[s]] || ['—', 'bg-stone-100 text-stone-500'];
+                h += '<tr><td class="whitespace-nowrap font-medium text-stone-700">' + esc(s) + '</td><td><span class="inline-flex rounded px-2 py-0.5 ' + b[1] + '">' + b[0] + '</span></td></tr>';
+            });
+            h += '</tbody></table></div>';
+            if (p.resultado) h += '<div class="px-3 py-1.5 text-xs text-stone-600"><i class="bi bi-check2-circle"></i> ' + esc(p.resultado) + '</div>';
+            return h;
+        }
+        function detalleLog(txt) {
+            return '<details class="border-t border-stone-100"><summary class="cursor-pointer px-3 py-1.5 text-xs text-stone-500 hover:text-stone-700">Ver log completo</summary><pre class="max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-600">' + esc(txt) + '</pre></details>';
+        }
         function tarjetaNodo(r) {
             var cls = r.ok ? 'border-emerald-200' : 'border-red-200', hd = r.ok ? 'bg-emerald-50' : 'bg-red-50', bg = r.ok ? 'badge-green' : 'badge-red';
             var html = '<div class="rounded-lg border ' + cls + ' overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 ' + hd + '"><span class="font-medium text-stone-800">' + esc(r.tienda) + ' <span class="text-xs text-stone-500">' + esc(r.ip || 's/IP') + '</span></span><div class="flex items-center gap-2"><button type="button" class="btnCopiar inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-0.5 text-xs text-stone-600 hover:bg-stone-50" title="Copiar mensaje"><i class="bi bi-clipboard"></i> Copiar</button><span class="' + bg + '">' + (r.ok ? 'OK' : 'Error') + '</span></div></div>';
@@ -312,7 +362,12 @@ ob_start();
                 r.filas.forEach(function (f) { html += '<tr>'; r.columnas.forEach(function (c) { html += '<td class="whitespace-nowrap">' + esc(f[c]) + '</td>'; }); html += '</tr>'; });
                 html += '</tbody></table></div><div class="px-3 py-1.5 text-xs text-stone-500">' + esc(r.mensaje) + '</div>';
             } else {
-                html += '<pre class="max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(r.salida || r.mensaje) + '</pre>';
+                var ps = jobTipo === 'servicios' ? parseServicios(r.salida) : null;
+                if (ps) {
+                    html += tablaServicios(ps) + detalleLog(r.salida || r.mensaje);
+                } else {
+                    html += '<pre class="max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(r.salida || r.mensaje) + '</pre>';
+                }
             }
             html += '</div>';
             var div = document.createElement('div'); div.innerHTML = html;
@@ -323,9 +378,12 @@ ob_start();
         function tarjetaProceso(i) {
             var t = tiendasJob[i] || {};
             var live = peekLive[i];
-            var cuerpo = live
-                ? '<pre class="preLive max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(live) + '</pre>'
-                : '<div class="px-3 py-2 text-xs text-stone-500">Conectando al equipo, espera la respuesta…</div>';
+            var psLive = (jobTipo === 'servicios' && live) ? parseServicios(live) : null;
+            var cuerpo = psLive
+                ? tablaServicios(psLive)
+                : (live
+                    ? '<pre class="preLive max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(live) + '</pre>'
+                    : '<div class="px-3 py-2 text-xs text-stone-500">Conectando al equipo, espera la respuesta…</div>');
             var html = '<div class="rounded-lg border border-amber-200 overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50"><span class="font-medium text-stone-800">' + esc(t.tienda || ('Tienda #' + (i + 1))) + ' <span class="text-xs text-stone-500">' + esc(t.ip || 's/IP') + '</span></span><span class="badge-amber inline-flex items-center gap-1"><i class="bi bi-arrow-repeat ngr-spin"></i> Procesando…</span></div>' + cuerpo + '</div>';
             var div = document.createElement('div'); div.innerHTML = html; return div.firstChild;
         }
