@@ -42,6 +42,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'cancela
     redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'reintentar_job') {
+    if (csrf_validar($_POST['csrf'] ?? null)) {
+        $nuevo = programacion_reintentar($db, (int) ($_POST['job_id'] ?? 0));
+        if ($nuevo) {
+            programacion_lanzar_worker($nuevo);
+            flash('Reintento lanzado en segundo plano para las tiendas con error.', 'success');
+        } else {
+            flash('No hay tiendas con error para reintentar.', 'warning');
+        }
+    }
+    redirigir('despliegue.php?panel=1');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_validar($_POST['csrf'] ?? null)) {
         $error = 'La sesión expiró, intente nuevamente.';
@@ -142,6 +155,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            if (!$error && $cuando === 'ahora' && in_array($accion, ['pixelpos', 'servicios'], true)) {
+                $origenProg = null;
+                $origenNombre = null;
+                if ($origenTmp) {
+                    $origenProg = programacion_almacen() . '/' . bin2hex(random_bytes(8)) . '.' . $ext;
+                    @rename($origenTmp, $origenProg);
+                    $origenNombre = basename((string) ($_FILES['archivo_pixelpos']['name'] ?? 'paquete.zip'));
+                }
+                $jid = programacion_crear($db, [
+                    'nombre' => trim($_POST['prog_nombre'] ?? '') !== '' ? trim($_POST['prog_nombre']) : (ucfirst($accion) . ' · ' . count($ids) . ' tienda(s)'),
+                    'accion' => $accion,
+                    'modo' => $modo,
+                    'forzar' => !empty($_POST['forzar']) ? 1 : 0,
+                    'cuenta' => $cuenta,
+                    'origen' => $origenProg,
+                    'origen_nombre' => $origenNombre,
+                    'ext' => $ext,
+                    'destino' => trim($_POST['destino'] ?? ''),
+                    'sql_texto' => $datosSql,
+                    'ids' => $ids,
+                    'programado_en' => date('Y-m-d H:i:s'),
+                    'es_inmediato' => 1,
+                    'usuario_id' => $usuarioSesion['id'] ?? null,
+                    'usuario_nombre' => $usuarioSesion['nombre'] ?? ($usuarioSesion['usuario'] ?? null),
+                ]);
+                programacion_lanzar_worker($jid);
+                flash('Despliegue lanzado en segundo plano. Puedes lanzar otra marca a la par.', 'success');
+                redirigir('despliegue.php?panel=1');
+            }
+
             if (!$error && $cuando === 'ahora') {
                 if (!empty($_SESSION['deploy_job']['origen']) && is_file($_SESSION['deploy_job']['origen'])) {
                     @unlink($_SESSION['deploy_job']['origen']);
@@ -164,10 +207,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$panel = isset($_GET['panel']);
 $proceso = isset($_GET['proceso']) && !empty($_SESSION['deploy_job']);
 $job = $_SESSION['deploy_job'] ?? null;
 $log = despliegue_log_listar($db, 40);
 $programaciones = programacion_listar($db);
+$panelJobs = programacion_panel_listar($db);
+$panelActivos = 0;
+foreach ($panelJobs as $pj) {
+    if (in_array($pj['estado'], ['pendiente', 'en_proceso'], true)) {
+        $panelActivos++;
+    }
+}
 $backupRuns = backup_runs_listar();
 $psOk = despliegue_powershell_bin() !== null;
 
@@ -183,7 +234,108 @@ ob_start();
     </div>
 </div>
 
-<?php if ($proceso): $total = count($job['ids']);
+<?php if ($panel): ?>
+<div class="card">
+    <div class="card-header flex items-center justify-between">
+        <h3 class="card-title"><i class="bi bi-grid-1x2-fill text-vino-700"></i> Panel de despliegues</h3>
+        <div class="flex items-center gap-3">
+            <span id="panelAuto" class="hidden text-xs text-stone-400 sm:inline"></span>
+            <a href="despliegue.php" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> Nuevo despliegue</a>
+        </div>
+    </div>
+    <div class="p-4">
+        <p class="mb-3 text-sm text-stone-500">Cada despliegue corre en el servidor en segundo plano. Puedes lanzar varias marcas a la vez; aquí ves el estado de todas y reintentas las que fallaron. La vista se actualiza sola.</p>
+        <div id="panelLista" class="space-y-3"></div>
+        <div id="panelVacio" class="hidden rounded-lg border border-dashed border-stone-200 p-6 text-center text-sm text-stone-400">Aún no hay despliegues en segundo plano. <a href="despliegue.php" class="text-vino-700 underline">Lanza uno</a>.</div>
+    </div>
+</div>
+<script>
+(function () {
+    var CSRF = <?= json_encode(csrf_token()) ?>;
+    var lista = document.getElementById('panelLista');
+    var vacio = document.getElementById('panelVacio');
+    var auto = document.getElementById('panelAuto');
+    var abiertos = {};
+    function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+    function accionLabel(a) { return a === 'pixelpos' ? 'PixelPOS' : (a === 'servicios' ? 'Reinicio de servicios' : a); }
+    function badge(j) {
+        if (j.estado === 'pendiente') return ['En cola', 'bg-stone-100 text-stone-600'];
+        if (j.estado === 'en_proceso') return ['En curso', 'bg-sky-100 text-sky-700'];
+        if (j.estado === 'cancelado') return ['Cancelado', 'bg-stone-100 text-stone-500'];
+        if (j.estado === 'error') return ['Con errores', 'bg-red-100 text-red-700'];
+        return j.err > 0 ? ['Terminado · con errores', 'bg-amber-100 text-amber-700'] : ['Completado', 'bg-emerald-100 text-emerald-700'];
+    }
+    function hora(s) { return s ? String(s).substring(11, 16) : ''; }
+    function tarjeta(j) {
+        var b = badge(j);
+        var pct = j.total ? Math.round(j.procesadas * 100 / j.total) : 0;
+        var activo = j.estado === 'en_proceso' || j.estado === 'pendiente';
+        var barra = activo ? 'bg-sky-500' : (j.err > 0 ? 'bg-amber-500' : 'bg-emerald-500');
+        var h = '<div class="rounded-lg border border-stone-200 p-3">';
+        h += '<div class="flex flex-wrap items-center justify-between gap-2">';
+        h += '<div class="min-w-0"><div class="truncate font-medium text-stone-800">' + esc(j.nombre) + '</div>';
+        h += '<div class="text-xs text-stone-400">' + esc(accionLabel(j.accion)) + ' · ' + esc(j.modo) + (j.usuario ? (' · ' + esc(j.usuario)) : '') + (j.iniciado_en ? (' · ' + hora(j.iniciado_en)) : '') + '</div></div>';
+        h += '<span class="shrink-0 inline-flex items-center rounded px-2 py-0.5 text-xs ' + b[1] + '">' + b[0] + '</span></div>';
+        h += '<div class="mt-2 flex items-center gap-3 text-xs">';
+        h += '<div class="h-2 flex-1 overflow-hidden rounded bg-stone-100"><div class="h-full ' + barra + '" style="width:' + pct + '%"></div></div>';
+        h += '<span class="shrink-0 tabular-nums text-stone-500">' + j.procesadas + '/' + j.total + '</span>';
+        h += '<span class="shrink-0 text-emerald-600">' + j.ok + ' ok</span>';
+        h += '<span class="shrink-0 ' + (j.err > 0 ? 'text-red-600' : 'text-stone-400') + '">' + j.err + ' error</span>';
+        h += '</div>';
+        h += '<div class="mt-2 flex items-center gap-2">';
+        h += '<button type="button" class="btn btn-secondary btn-sm" data-det="' + j.id + '"><i class="bi bi-list-ul"></i> Ver detalle</button>';
+        if (j.tiene_errores) {
+            h += '<form method="post" class="inline"><input type="hidden" name="csrf" value="' + esc(CSRF) + '"><input type="hidden" name="form" value="reintentar_job"><input type="hidden" name="job_id" value="' + j.id + '"><button class="btn btn-secondary btn-sm"><i class="bi bi-arrow-clockwise"></i> Reintentar errores</button></form>';
+        }
+        h += '</div>';
+        h += '<div id="det' + j.id + '" class="mt-2 ' + (abiertos[j.id] ? '' : 'hidden') + '"></div>';
+        h += '</div>';
+        return h;
+    }
+    function render(jobs) {
+        if (!jobs.length) { vacio.classList.remove('hidden'); lista.innerHTML = ''; return; }
+        vacio.classList.add('hidden');
+        lista.innerHTML = jobs.map(tarjeta).join('');
+        Object.keys(abiertos).forEach(function (id) { if (abiertos[id]) cargarDetalle(id); });
+    }
+    function cargarDetalle(id) {
+        var cont = document.getElementById('det' + id);
+        if (!cont) return;
+        fetch('despliegue-panel.php?detalle=' + id, { headers: { 'X-Requested-With': 'fetch' } }).then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.ok) { cont.innerHTML = '<div class="text-xs text-stone-400">Sin detalle.</div>'; return; }
+            if (!d.detalle.length) { cont.innerHTML = '<div class="text-xs text-stone-400">Aún sin tiendas procesadas…</div>'; return; }
+            var h = '<div class="rounded border border-stone-100">';
+            d.detalle.forEach(function (s) {
+                h += '<div class="flex items-center justify-between gap-2 border-b border-stone-50 px-2 py-1 text-xs"><span class="truncate text-stone-700">' + esc(s.tienda) + (s.ip ? (' <span class="text-stone-400">' + esc(s.ip) + '</span>') : '') + '</span><span class="shrink-0 font-medium ' + (s.ok ? 'text-emerald-600' : 'text-red-600') + '">' + esc(s.mensaje || (s.ok ? 'OK' : 'Error')) + '</span></div>';
+            });
+            h += '</div>';
+            cont.innerHTML = h;
+        }).catch(function () {});
+    }
+    lista.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-det]');
+        if (!b) return;
+        var id = b.getAttribute('data-det');
+        var cont = document.getElementById('det' + id);
+        abiertos[id] = !abiertos[id];
+        cont.classList.toggle('hidden', !abiertos[id]);
+        if (abiertos[id]) cargarDetalle(id);
+    });
+    var init = <?= json_encode(array_map(static fn ($j) => [
+        'id' => (int) $j['id'], 'nombre' => $j['nombre'], 'accion' => $j['accion'], 'modo' => $j['modo'],
+        'total' => (int) $j['total'], 'procesadas' => (int) $j['procesadas'], 'ok' => (int) $j['ok_count'], 'err' => (int) $j['err_count'],
+        'estado' => $j['estado'], 'tiene_errores' => (int) ($j['tiene_errores'] ?? 0) === 1, 'iniciado_en' => $j['iniciado_en'], 'usuario' => $j['usuario_nombre'],
+    ], $panelJobs), JSON_UNESCAPED_UNICODE) ?>;
+    render(init);
+    function poll() {
+        fetch('despliegue-panel.php?json=1', { headers: { 'X-Requested-With': 'fetch' } }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d.ok) { render(d.jobs); auto.classList.remove('hidden'); auto.textContent = 'Actualizado ' + new Date().toLocaleTimeString(); }
+        }).catch(function () {}).finally(function () { setTimeout(poll, 3000); });
+    }
+    setTimeout(poll, 3000);
+})();
+</script>
+<?php elseif ($proceso): $total = count($job['ids']);
     $jobInfo = [];
     $ordenIds = array_map('intval', $job['ids']);
     if ($ordenIds) {
@@ -634,6 +786,16 @@ ob_start();
 
 <?php if (!$psOk): ?>
     <div class="alert-warning mb-4"><i class="bi bi-info-circle"></i><span>Este servidor no tiene PowerShell disponible, así que copiar archivos y correr scripts solo funcionará cuando el portal corra en el servidor Windows con WinRM. Las consultas SQL sí funcionan desde aquí.</span></div>
+<?php endif; ?>
+
+<?php if ($panelJobs): ?>
+    <a href="despliegue.php?panel=1" class="mb-4 flex items-center justify-between gap-3 rounded-lg border border-vino-200 bg-vino-50 px-4 py-3 transition hover:bg-vino-100">
+        <span class="flex items-center gap-2 text-sm text-vino-800">
+            <i class="bi bi-grid-1x2-fill text-vino-700"></i>
+            <span><strong>Panel de despliegues</strong><?= $panelActivos ? ' · ' . $panelActivos . ' en curso' : '' ?></span>
+        </span>
+        <span class="btn btn-secondary btn-sm shrink-0">Ver panel <i class="bi bi-arrow-right"></i></span>
+    </a>
 <?php endif; ?>
 
 <?php $accesosOk = trim((string) $gdb['admin_usuario']) !== '' || trim((string) $gdb['db_usuario']) !== ''; ?>

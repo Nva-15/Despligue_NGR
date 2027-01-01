@@ -1,0 +1,5 @@
+ALTER TABLE despliegue_programacion
+    ADD COLUMN es_inmediato TINYINT(1) NOT NULL DEFAULT 0,
+    ADD COLUMN procesadas INT UNSIGNED NOT NULL DEFAULT 0,
+    ADD COLUMN err_ids MEDIUMTEXT NULL,
+    ADD COLUMN detalle MEDIUMTEXT NULL
