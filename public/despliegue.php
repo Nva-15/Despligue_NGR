@@ -75,7 +75,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if (!$error) {
+                if (!empty($_SESSION['deploy_job']['origen']) && is_file($_SESSION['deploy_job']['origen'])) {
+                    @unlink($_SESSION['deploy_job']['origen']);
+                }
                 $_SESSION['deploy_job'] = [
+                    'token' => bin2hex(random_bytes(8)),
                     'tipo' => $accion,
                     'cuenta' => $cuenta,
                     'origen' => $origenTmp,
@@ -111,7 +115,7 @@ ob_start();
 <div class="card mb-4">
     <div class="card-header">
         <h3 class="card-title"><i class="bi bi-hourglass-split text-vino-700"></i> Proceso de despliegue</h3>
-        <a href="despliegue.php" class="btn-secondary btn-sm"><i class="bi bi-arrow-left"></i> Volver</a>
+        <a href="despliegue.php" id="btnVolver" class="btn-secondary btn-sm"><i class="bi bi-arrow-left"></i> Volver</a>
     </div>
     <div class="card-body space-y-4">
         <div class="flex items-center justify-between text-sm">
@@ -119,15 +123,45 @@ ob_start();
             <span class="text-stone-500"><span id="pHechas">0</span>/<?= $total ?> · <span class="text-emerald-600" id="pOk">0</span> ok · <span class="text-red-600" id="pErr">0</span> error</span>
         </div>
         <div class="h-2 w-full overflow-hidden rounded-full bg-stone-200"><div id="pBar" class="h-full bg-vino-700 transition-all duration-300" style="width:0%"></div></div>
+        <div class="flex flex-wrap items-center gap-2">
+            <label class="flex items-center gap-2 text-sm text-stone-600">Ejecutar de
+                <select id="concurrencia" class="select w-auto py-1">
+                    <option value="1">1 en 1</option>
+                    <option value="3">3 en 3</option>
+                    <option value="5" selected>5 en 5</option>
+                    <option value="10">10 en 10</option>
+                    <option value="20">20 en 20</option>
+                </select>
+            </label>
+            <span class="flex-1"></span>
+            <button type="button" id="btnReintentar" class="btn-secondary btn-sm hidden"><i class="bi bi-arrow-clockwise"></i> Reintentar errores (<span id="nErr2">0</span>)</button>
+            <button type="button" id="btnExportar" class="btn-secondary btn-sm"><i class="bi bi-download"></i> Exportar informe (CSV)</button>
+        </div>
         <div id="pLista" class="space-y-3"></div>
+        <div id="rPagi" class="hidden items-center justify-between gap-2 text-sm">
+            <button type="button" id="rPrev" class="btn-secondary btn-sm disabled:opacity-40"><i class="bi bi-chevron-left"></i> Anterior</button>
+            <span class="text-stone-500">Página <span id="rActual">1</span> de <span id="rTotal">1</span></span>
+            <button type="button" id="rNext" class="btn-secondary btn-sm disabled:opacity-40">Siguiente <i class="bi bi-chevron-right"></i></button>
+        </div>
     </div>
 </div>
 <script>
     (function () {
-        var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>;
-        var bar = document.getElementById('pBar'), hechas = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
-        var ok = 0, err = 0;
+        var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>, clave = 'ngr_deploy_' + <?= json_encode($job['token']) ?>;
+        var bar = document.getElementById('pBar'), hechasEl = document.getElementById('pHechas'), okc = document.getElementById('pOk'), errc = document.getElementById('pErr'), lista = document.getElementById('pLista'), estado = document.getElementById('pEstado');
+        var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
+        var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
+        var selConc = document.getElementById('concurrencia');
+        var res = {}, ejecutando = false, rTam = 10, rPag = 1;
+        function concurrencia() { return Math.max(1, parseInt(selConc && selConc.value, 10) || 5); }
+
         function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+        function ordenados() { return Object.keys(res).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return res[k]; }); }
+        function fallidos() { return Object.keys(res).map(Number).filter(function (k) { return !res[k].ok; }); }
+        function pendientes() { var a = []; for (var i = 0; i < total; i++) { if (!(i in res)) a.push(i); } return a; }
+
+        function persistir() { try { sessionStorage.setItem(clave, JSON.stringify({ res: ordenados() })); } catch (e) {} }
+
         function textoCopia(r) {
             var enc = r.tienda + ' (' + (r.ip || 's/IP') + ') · ' + (r.ok ? 'OK' : 'Error') + '\n';
             if (r.columnas && r.columnas.length) {
@@ -139,9 +173,8 @@ ob_start();
         }
         function copiar(texto, btn) {
             var hecho = function () { var o = btn.innerHTML; btn.innerHTML = '<i class="bi bi-check2"></i> Copiado'; setTimeout(function () { btn.innerHTML = o; }, 1500); };
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(texto).then(hecho, function () { fallback(texto); hecho(); });
-            } else { fallback(texto); hecho(); }
+            if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(texto).then(hecho, function () { fallback(texto); hecho(); }); }
+            else { fallback(texto); hecho(); }
         }
         function fallback(texto) {
             var ta = document.createElement('textarea'); ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0';
@@ -149,7 +182,7 @@ ob_start();
             try { document.execCommand('copy'); } catch (e) {}
             document.body.removeChild(ta);
         }
-        function tarjeta(r) {
+        function tarjetaNodo(r) {
             var cls = r.ok ? 'border-emerald-200' : 'border-red-200', hd = r.ok ? 'bg-emerald-50' : 'bg-red-50', bg = r.ok ? 'badge-green' : 'badge-red';
             var html = '<div class="rounded-lg border ' + cls + ' overflow-hidden"><div class="flex items-center justify-between gap-2 px-3 py-2 ' + hd + '"><span class="font-medium text-stone-800">' + esc(r.tienda) + ' <span class="text-xs text-stone-500">' + esc(r.ip || 's/IP') + '</span></span><div class="flex items-center gap-2"><button type="button" class="btnCopiar inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-0.5 text-xs text-stone-600 hover:bg-stone-50" title="Copiar mensaje"><i class="bi bi-clipboard"></i> Copiar</button><span class="' + bg + '">' + (r.ok ? 'OK' : 'Error') + '</span></div></div>';
             if (r.columnas && r.columnas.length) {
@@ -165,25 +198,88 @@ ob_start();
             var div = document.createElement('div'); div.innerHTML = html;
             var nodo = div.firstChild;
             nodo.querySelector('.btnCopiar').addEventListener('click', function () { copiar(textoCopia(r), this); });
-            lista.prepend(nodo);
+            return nodo;
         }
-        function paso(i) {
-            if (i >= total) {
-                fetch('despliegue-run.php?fin=1&csrf=' + encodeURIComponent(csrf));
-                estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado';
-                estado.className = 'font-medium text-emerald-700';
-                return;
+        function renderLista() {
+            var arr = ordenados();
+            var paginas = Math.max(1, Math.ceil(arr.length / rTam));
+            if (rPag > paginas) rPag = paginas;
+            if (rPag < 1) rPag = 1;
+            var ini = (rPag - 1) * rTam;
+            lista.innerHTML = '';
+            arr.slice(ini, ini + rTam).forEach(function (r) { lista.appendChild(tarjetaNodo(r)); });
+            rActual.textContent = rPag; rTotal.textContent = paginas;
+            rPrev.disabled = rPag <= 1; rNext.disabled = rPag >= paginas;
+            rPagi.classList.toggle('hidden', arr.length <= rTam);
+            rPagi.classList.toggle('flex', arr.length > rTam);
+        }
+        function pintar() {
+            var arr = ordenados(), ok = 0, err = 0;
+            arr.forEach(function (r) { if (r.ok) ok++; else err++; });
+            okc.textContent = ok; errc.textContent = err; hechasEl.textContent = arr.length;
+            bar.style.width = Math.round(arr.length / total * 100) + '%';
+            nErr2.textContent = err;
+            btnReint.classList.toggle('hidden', !(err > 0 && !ejecutando));
+            if (ejecutando) { estado.innerHTML = '<i class="bi bi-arrow-repeat"></i> Ejecutando…'; estado.className = 'font-medium text-stone-700'; }
+            else if (pendientes().length) { estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa'; estado.className = 'font-medium text-amber-700'; }
+            else if (err > 0) { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado con ' + err + ' error(es)'; estado.className = 'font-medium text-amber-700'; }
+            else { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado'; estado.className = 'font-medium text-emerald-700'; }
+        }
+        function correr(cola) {
+            ejecutando = true; pintar();
+            var activos = 0, cortado = false;
+            function terminoUno(r) {
+                activos--;
+                if (r && r.error) { cortado = true; estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; }
+                else if (r) { res[r.i] = r; if (ejecutando) rPag = Math.max(1, Math.ceil(ordenados().length / rTam)); }
+                persistir(); renderLista(); pintar();
+                bombear();
             }
-            fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf)).then(function (r) { return r.json(); }).then(function (r) {
-                if (r.error) { estado.textContent = 'Error: ' + r.error; estado.className = 'font-medium text-red-700'; return; }
-                if (r.ok) ok++; else err++;
-                okc.textContent = ok; errc.textContent = err; hechas.textContent = (i + 1);
-                bar.style.width = Math.round((i + 1) / total * 100) + '%';
-                tarjeta(r);
-                paso(i + 1);
-            }).catch(function () { estado.textContent = 'Error de red, reintenta.'; estado.className = 'font-medium text-red-700'; });
+            function bombear() {
+                if (cortado) { if (activos === 0) { ejecutando = false; pintar(); } return; }
+                if (!cola.length) { if (activos === 0) { ejecutando = false; persistir(); pintar(); } return; }
+                while (!cortado && cola.length && activos < concurrencia()) {
+                    var i = cola.shift(); activos++;
+                    fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf))
+                        .then(function (r) { return r.json(); })
+                        .then(terminoUno)
+                        .catch(function () { activos--; cortado = true; estado.textContent = 'Error de red, usa Reintentar.'; estado.className = 'font-medium text-red-700'; if (activos === 0) { ejecutando = false; pintar(); } });
+                }
+            }
+            bombear();
         }
-        paso(0);
+        function reintentar() {
+            var f = fallidos();
+            if (!f.length || ejecutando) return;
+            f.forEach(function (k) { delete res[k]; });
+            persistir(); renderLista(); pintar();
+            correr(f.slice());
+        }
+        function celdaCsv(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+        function exportar() {
+            var filas = [['Tienda', 'IP', 'Estado', 'Mensaje']];
+            ordenados().forEach(function (r) { filas.push([r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()]); });
+            var csv = filas.map(function (f) { return f.map(celdaCsv).join(','); }).join('\r\n');
+            var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+            var url = URL.createObjectURL(blob), a = document.createElement('a');
+            a.href = url; a.download = 'despliegue_informe.csv'; document.body.appendChild(a); a.click();
+            document.body.removeChild(a); URL.revokeObjectURL(url);
+        }
+
+        rPrev.addEventListener('click', function () { if (rPag > 1) { rPag--; renderLista(); } });
+        rNext.addEventListener('click', function () { rPag++; renderLista(); });
+        btnReint.addEventListener('click', reintentar);
+        btnExport.addEventListener('click', exportar);
+        document.getElementById('btnVolver').addEventListener('click', function () {
+            try { if (navigator.sendBeacon) navigator.sendBeacon('despliegue-run.php?fin=1&csrf=' + encodeURIComponent(csrf)); } catch (e) {}
+        });
+
+        var guardado = null;
+        try { guardado = JSON.parse(sessionStorage.getItem(clave)); } catch (e) {}
+        if (guardado && guardado.res) { guardado.res.forEach(function (r) { res[r.i] = r; }); }
+        renderLista(); pintar();
+        var pend = pendientes();
+        if (pend.length) { correr(pend); }
     })();
 </script>
 <?php else: ?>
@@ -351,11 +447,20 @@ ob_start();
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="border-b border-stone-100 p-2">
+            <?php $sistemasTiendas = array_values(array_unique(array_filter(array_map(static fn ($t) => (string) $t['sistema_nombre'], $tiendas)))); sort($sistemasTiendas); ?>
+            <div class="space-y-2 border-b border-stone-100 p-2">
                 <div class="relative">
                     <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i>
                     <input type="text" id="buscaTienda" class="input pl-9! py-1.5" placeholder="Buscar tienda o IP…" autocomplete="off">
                 </div>
+                <?php if ($sistemasTiendas): ?>
+                    <select id="filtroSistema" class="select py-1.5">
+                        <option value="">Todos los sistemas</option>
+                        <?php foreach ($sistemasTiendas as $s): ?>
+                            <option value="<?= e($s) ?>"><?= e($s) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                <?php endif; ?>
             </div>
             <div class="flex items-center gap-3 border-b border-stone-100 px-4 py-2 text-sm">
                 <label class="flex items-center gap-2"><input type="checkbox" id="chkTodas" class="h-4 w-4 accent-vino-700"> Seleccionar todas</label>
@@ -367,9 +472,10 @@ ob_start();
                     <p class="p-4 text-sm text-stone-500">No hay tiendas.</p>
                 <?php endif; ?>
                 <?php foreach ($tiendas as $t): ?>
-                    <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-stone-50">
+                    <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-stone-50" data-sistema="<?= e((string) $t['sistema_nombre']) ?>">
                         <input type="checkbox" name="tiendas[]" value="<?= $t['id'] ?>" class="chk-tienda h-4 w-4 accent-vino-700" <?= $t['ip'] ? '' : 'disabled title="Sin IP"' ?>>
                         <span class="font-medium text-stone-800"><?= e($t['nombre']) ?></span>
+                        <?php if ($t['sistema_nombre']): ?><span class="badge-gray text-[10px]"><?= e((string) $t['sistema_nombre']) ?></span><?php endif; ?>
                         <span class="ml-auto text-xs tabular-nums text-stone-500"><?= e($t['ip'] ?: 'sin IP') ?></span>
                     </label>
                 <?php endforeach; ?>
@@ -388,15 +494,15 @@ ob_start();
 
 <div class="card mt-4">
     <div class="card-header"><h3 class="card-title"><i class="bi bi-clock-history text-vino-700"></i> Historial</h3></div>
-    <div class="table-wrap max-h-96 overflow-auto">
+    <div class="table-wrap">
         <table class="table text-sm">
             <thead><tr><th>Fecha</th><th>Usuario</th><th>Tienda</th><th>Acción</th><th>Detalle</th><th>Resultado</th></tr></thead>
-            <tbody>
+            <tbody id="histBody">
                 <?php if (!$log): ?>
                     <tr><td colspan="6"><div class="empty-state py-6"><i class="bi bi-clock-history text-2xl"></i><p>Sin despliegues todavía.</p></div></td></tr>
                 <?php endif; ?>
                 <?php foreach ($log as $l): ?>
-                    <tr>
+                    <tr class="hist-fila">
                         <td class="whitespace-nowrap text-xs text-stone-500"><?= e(date('d/m/Y H:i', strtotime((string) $l['created_at']))) ?></td>
                         <td class="text-stone-700"><?= e($l['usuario_nombre'] ?? '—') ?></td>
                         <td class="text-stone-700"><?= e($l['tienda_nombre'] ?? '—') ?></td>
@@ -408,23 +514,53 @@ ob_start();
             </tbody>
         </table>
     </div>
+    <?php if (count($log) > 10): ?>
+        <div class="flex items-center justify-between gap-2 border-t border-stone-100 px-3 py-2 text-sm">
+            <button type="button" id="hPrev" class="btn-secondary btn-sm disabled:opacity-40"><i class="bi bi-chevron-left"></i> Anterior</button>
+            <span class="text-stone-500">Página <span id="hActual">1</span> de <span id="hTotal">1</span></span>
+            <button type="button" id="hNext" class="btn-secondary btn-sm disabled:opacity-40">Siguiente <i class="bi bi-chevron-right"></i></button>
+        </div>
+    <?php endif; ?>
 </div>
 
 <script>
     (function () {
+        var hFilas = Array.prototype.slice.call(document.querySelectorAll('#histBody .hist-fila'));
+        var hPrev = document.getElementById('hPrev'), hNext = document.getElementById('hNext'), hActual = document.getElementById('hActual'), hTotal = document.getElementById('hTotal');
+        if (hFilas.length) {
+            var hTam = 10, hPag = 1, hPaginas = Math.max(1, Math.ceil(hFilas.length / hTam));
+            function hRender() {
+                hFilas.forEach(function (f, idx) { f.style.display = (idx >= (hPag - 1) * hTam && idx < hPag * hTam) ? '' : 'none'; });
+                if (hActual) hActual.textContent = hPag;
+                if (hTotal) hTotal.textContent = hPaginas;
+                if (hPrev) hPrev.disabled = hPag <= 1;
+                if (hNext) hNext.disabled = hPag >= hPaginas;
+            }
+            if (hPrev) hPrev.addEventListener('click', function () { if (hPag > 1) { hPag--; hRender(); } });
+            if (hNext) hNext.addEventListener('click', function () { if (hPag < hPaginas) { hPag++; hRender(); } });
+            hRender();
+        }
+    })();
+
+    (function () {
         var registros = Array.prototype.slice.call(document.querySelectorAll('#listaTiendas label')).map(function (lab) {
-            return { lab: lab, cb: lab.querySelector('.chk-tienda'), texto: lab.textContent.toLowerCase() };
+            return { lab: lab, cb: lab.querySelector('.chk-tienda'), texto: lab.textContent.toLowerCase(), sistema: (lab.getAttribute('data-sistema') || '').toLowerCase() };
         }).filter(function (r) { return r.cb; });
         var seleccionables = registros.filter(function (r) { return !r.cb.disabled; });
         var todas = document.getElementById('chkTodas');
         var conteo = document.getElementById('conteoSel');
         var visc = document.getElementById('conteoVis');
         var busca = document.getElementById('buscaTienda');
+        var filtroSistema = document.getElementById('filtroSistema');
         var sinRes = document.getElementById('sinResultados');
         var pgPrev = document.getElementById('pgPrev'), pgNext = document.getElementById('pgNext'), pgActual = document.getElementById('pgActual'), pgTotal = document.getElementById('pgTotal');
-        var tam = 20, pagina = 1, q = '';
+        var tam = 20, pagina = 1, q = '', sis = '';
 
-        function filtrados() { return q === '' ? registros : registros.filter(function (r) { return r.texto.indexOf(q) !== -1; }); }
+        function filtrados() {
+            return registros.filter(function (r) {
+                return (q === '' || r.texto.indexOf(q) !== -1) && (sis === '' || r.sistema === sis);
+            });
+        }
         function filtradosSel() { return filtrados().filter(function (r) { return !r.cb.disabled; }); }
         function actualizar() { conteo.textContent = seleccionables.filter(function (r) { return r.cb.checked; }).length; }
         function sincronizarTodas() {
@@ -450,6 +586,7 @@ ob_start();
         todas.addEventListener('change', function () { filtradosSel().forEach(function (r) { r.cb.checked = todas.checked; }); actualizar(); });
         seleccionables.forEach(function (r) { r.cb.addEventListener('change', function () { actualizar(); sincronizarTodas(); }); });
         if (busca) busca.addEventListener('input', function () { q = busca.value.trim().toLowerCase(); pagina = 1; render(); });
+        if (filtroSistema) filtroSistema.addEventListener('change', function () { sis = filtroSistema.value.toLowerCase(); pagina = 1; render(); });
         if (pgPrev) pgPrev.addEventListener('click', function () { if (pagina > 1) { pagina--; render(); } });
         if (pgNext) pgNext.addEventListener('click', function () { pagina++; render(); });
         actualizar();

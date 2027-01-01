@@ -33,22 +33,18 @@ $i = (int) ($_GET['i'] ?? -1);
 $ids = $job['ids'];
 
 if ($i < 0 || $i >= count($ids)) {
-    $limpiar();
     echo json_encode(['done' => true]);
     exit;
 }
 
 $t = tienda_obtener($db, (int) $ids[$i]);
 if (!$t) {
-    echo json_encode(['tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Tienda no encontrada', 'salida' => 'Tienda no encontrada.']);
+    echo json_encode(['i' => $i, 'tienda' => '—', 'ip' => '', 'ok' => false, 'mensaje' => 'Tienda no encontrada', 'salida' => 'Tienda no encontrada.']);
     exit;
 }
 
 $gdb = config_db_obtener($db, $config['cripto_clave']);
 $resultado = despliegue_ejecutar_una($db, $t, $job, $gdb, auth_usuario());
-
-if ($i + 1 >= count($ids)) {
-    $limpiar();
-}
+$resultado['i'] = $i;
 
 echo json_encode($resultado);
