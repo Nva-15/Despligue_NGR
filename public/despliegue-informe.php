@@ -1,5 +1,8 @@
 <?php
 
+ob_start();
+@ini_set('zlib.output_compression', 'Off');
+
 require __DIR__ . '/../app/bootstrap.php';
 require_once __DIR__ . '/../app/lib/xlsx.php';
 requerir_edicion();

@@ -474,20 +474,27 @@ ob_start();
                     <?php endforeach; ?>
                 </select>
             </div>
-            <?php $sistemasTiendas = array_values(array_unique(array_filter(array_map(static fn ($t) => (string) $t['sistema_nombre'], $tiendas)))); sort($sistemasTiendas); ?>
+            <?php
+            $sistemasMaestro = array_map(static fn ($s) => (string) $s['nombre'], sistemas_todos($db));
+            $sistemasPresentes = array_filter(array_map(static fn ($t) => (string) $t['sistema_nombre'], $tiendas));
+            $sistemasTiendas = array_values(array_unique(array_merge($sistemasMaestro, $sistemasPresentes)));
+            sort($sistemasTiendas);
+            ?>
             <div class="space-y-2 border-b border-stone-100 p-2">
                 <div class="relative">
                     <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i>
                     <input type="text" id="buscaTienda" class="input pl-9! py-1.5" placeholder="Buscar tienda o IP…" autocomplete="off">
                 </div>
-                <?php if ($sistemasTiendas): ?>
+                <div class="flex gap-2">
                     <select id="filtroSistema" class="select py-1.5">
                         <option value="">Todos los sistemas</option>
                         <?php foreach ($sistemasTiendas as $s): ?>
                             <option value="<?= e($s) ?>"><?= e($s) ?></option>
                         <?php endforeach; ?>
+                        <option value="__sin__">Sin sistema</option>
                     </select>
-                <?php endif; ?>
+                    <label class="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm text-stone-600"><input type="checkbox" id="soloSel" class="h-4 w-4 accent-vino-700"> Solo seleccionadas</label>
+                </div>
             </div>
             <div class="flex flex-wrap items-center gap-2 border-b border-stone-100 px-3 py-2 text-sm">
                 <button type="button" id="btnMarcar" class="btn-secondary btn-sm"><i class="bi bi-check2-square"></i> Marcar filtradas</button>
@@ -580,19 +587,26 @@ ob_start();
         var visc = document.getElementById('conteoVis');
         var busca = document.getElementById('buscaTienda');
         var filtroSistema = document.getElementById('filtroSistema');
+        var soloSel = document.getElementById('soloSel');
         var sinRes = document.getElementById('sinResultados');
         var pgPrev = document.getElementById('pgPrev'), pgNext = document.getElementById('pgNext'), pgActual = document.getElementById('pgActual'), pgTotal = document.getElementById('pgTotal');
         var tam = 20, pagina = 1, q = '', sis = '';
 
+        function coincideSistema(r) {
+            if (sis === '') return true;
+            if (sis === '__sin__') return r.sistema === '';
+            return r.sistema === sis;
+        }
         function filtrados() {
             return registros.filter(function (r) {
-                return (q === '' || r.texto.indexOf(q) !== -1) && (sis === '' || r.sistema === sis);
+                return (q === '' || r.texto.indexOf(q) !== -1) && coincideSistema(r);
             });
         }
         function filtradosSel() { return filtrados().filter(function (r) { return !r.cb.disabled; }); }
+        function vista() { return (soloSel && soloSel.checked) ? filtrados().filter(function (r) { return r.cb.checked; }) : filtrados(); }
         function actualizar() { conteo.textContent = seleccionables.filter(function (r) { return r.cb.checked; }).length; }
         function render() {
-            var fil = filtrados();
+            var fil = vista();
             var paginas = Math.max(1, Math.ceil(fil.length / tam));
             if (pagina > paginas) pagina = paginas;
             if (pagina < 1) pagina = 1;
@@ -606,11 +620,12 @@ ob_start();
             if (pgPrev) pgPrev.disabled = pagina <= 1;
             if (pgNext) pgNext.disabled = pagina >= paginas;
         }
-        if (btnMarcar) btnMarcar.addEventListener('click', function () { filtradosSel().forEach(function (r) { r.cb.checked = true; }); actualizar(); });
-        if (btnQuitar) btnQuitar.addEventListener('click', function () { filtradosSel().forEach(function (r) { r.cb.checked = false; }); actualizar(); });
-        seleccionables.forEach(function (r) { r.cb.addEventListener('change', actualizar); });
+        if (btnMarcar) btnMarcar.addEventListener('click', function () { filtradosSel().forEach(function (r) { r.cb.checked = true; }); actualizar(); render(); });
+        if (btnQuitar) btnQuitar.addEventListener('click', function () { filtradosSel().forEach(function (r) { r.cb.checked = false; }); actualizar(); render(); });
+        seleccionables.forEach(function (r) { r.cb.addEventListener('change', function () { actualizar(); if (soloSel && soloSel.checked) render(); }); });
         if (busca) busca.addEventListener('input', function () { q = busca.value.trim().toLowerCase(); pagina = 1; render(); });
         if (filtroSistema) filtroSistema.addEventListener('change', function () { sis = filtroSistema.value.toLowerCase(); pagina = 1; render(); });
+        if (soloSel) soloSel.addEventListener('change', function () { pagina = 1; render(); });
         if (pgPrev) pgPrev.addEventListener('click', function () { if (pagina > 1) { pagina--; render(); } });
         if (pgNext) pgNext.addEventListener('click', function () { pagina++; render(); });
         actualizar();
