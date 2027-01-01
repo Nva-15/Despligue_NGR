@@ -392,9 +392,15 @@ ob_start();
 <div class="card mb-4">
     <div class="card-header">
         <h3 class="card-title"><i class="bi bi-hourglass-split text-vino-700"></i> Proceso de despliegue</h3>
-        <a href="despliegue.php" id="btnVolver" class="btn-secondary btn-sm"><i class="bi bi-arrow-left"></i> Volver</a>
+        <a href="<?= $jobId ? 'despliegue.php?panel=1' : 'despliegue.php' ?>" id="btnVolver" class="btn-secondary btn-sm"><i class="bi bi-arrow-left"></i> <?= $jobId ? 'Volver al panel' : 'Volver' ?></a>
     </div>
     <div class="card-body space-y-4">
+        <?php if ($jobId): ?>
+        <div class="flex items-start gap-2 rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+            <i class="bi bi-info-circle mt-0.5"></i>
+            <span>Esta ejecución avanza mientras esta vista esté abierta. Si vuelves al panel se <b>pausa</b> (no se cancela) y la retomas con <b>«Abrir y continuar»</b>; lo ya hecho se conserva. Para revisar <b>otra</b> ejecución sin pausar esta, ábrela en una <b>pestaña nueva</b>. Para detenerla de verdad usa <b>Cancelar</b>.</span>
+        </div>
+        <?php endif; ?>
         <div class="flex items-center justify-between text-sm">
             <span id="pEstado" class="font-medium text-stone-700"><i class="bi bi-arrow-repeat"></i> Ejecutando…</span>
             <span class="text-stone-500"><span id="pHechas">0</span>/<?= $total ?> · <span class="text-emerald-600" id="pOk">0</span> ok · <span class="text-red-600" id="pErr">0</span> error</span>
@@ -811,6 +817,7 @@ ob_start();
         btnReint.addEventListener('click', reintentar);
         btnExport.addEventListener('click', exportar);
         document.getElementById('btnVolver').addEventListener('click', function () {
+            if (jobId) return;
             try { if (navigator.sendBeacon) navigator.sendBeacon(runURL('fin=1')); } catch (e) {}
         });
 
