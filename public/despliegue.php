@@ -134,6 +134,7 @@ ob_start();
                 </select>
             </label>
             <span class="flex-1"></span>
+            <button type="button" id="btnCancelar" class="btn-sm hidden rounded-lg border border-red-300 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50"><i class="bi bi-stop-circle"></i> Cancelar</button>
             <button type="button" id="btnContinuar" class="btn-primary btn-sm hidden"><i class="bi bi-play-fill"></i> Continuar (<span id="nPend">0</span>)</button>
             <button type="button" id="btnReintentar" class="btn-secondary btn-sm hidden"><i class="bi bi-arrow-clockwise"></i> Reintentar errores (<span id="nErr2">0</span>)</button>
             <button type="button" id="btnExportar" class="btn-secondary btn-sm"><i class="bi bi-file-earmark-excel"></i> Exportar informe (Excel)</button>
@@ -160,9 +161,10 @@ ob_start();
         var rPrev = document.getElementById('rPrev'), rNext = document.getElementById('rNext'), rActual = document.getElementById('rActual'), rTotal = document.getElementById('rTotal'), rPagi = document.getElementById('rPagi');
         var btnReint = document.getElementById('btnReintentar'), nErr2 = document.getElementById('nErr2'), btnExport = document.getElementById('btnExportar');
         var btnCont = document.getElementById('btnContinuar'), nPend = document.getElementById('nPend');
+        var btnCancelar = document.getElementById('btnCancelar');
         var selConc = document.getElementById('concurrencia');
         var fBtns = Array.prototype.slice.call(document.querySelectorAll('.fBtn')), fTodos = document.getElementById('fTodos'), fOk = document.getElementById('fOk'), fErr = document.getElementById('fErr'), pVacio = document.getElementById('pVacio');
-        var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos';
+        var res = {}, ejecutando = false, rTam = 10, rPag = 1, fEstado = 'todos', cancelado = false, ctrls = [];
         function concurrencia() { return Math.max(1, parseInt(selConc && selConc.value, 10) || 5); }
 
         function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
@@ -234,6 +236,7 @@ ob_start();
             var pend = pendientes().length;
             nPend.textContent = pend;
             btnCont.classList.toggle('hidden', !(pend > 0 && !ejecutando));
+            btnCancelar.classList.toggle('hidden', !ejecutando);
             fTodos.textContent = arr.length; fOk.textContent = ok; fErr.textContent = err;
             fBtns.forEach(function (bt) {
                 var act = bt.getAttribute('data-f') === fEstado;
@@ -241,12 +244,13 @@ ob_start();
             });
             btnReint.classList.toggle('hidden', !(err > 0 && !ejecutando));
             if (ejecutando) { estado.innerHTML = '<i class="bi bi-arrow-repeat"></i> Ejecutando…'; estado.className = 'font-medium text-stone-700'; }
-            else if (pendientes().length) { estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa'; estado.className = 'font-medium text-amber-700'; }
+            else if (cancelado && pend > 0) { estado.innerHTML = '<i class="bi bi-stop-circle"></i> Cancelado · ' + pend + ' pendiente(s)'; estado.className = 'font-medium text-red-700'; }
+            else if (pend) { estado.innerHTML = '<i class="bi bi-pause-circle"></i> En pausa'; estado.className = 'font-medium text-amber-700'; }
             else if (err > 0) { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado con ' + err + ' error(es)'; estado.className = 'font-medium text-amber-700'; }
             else { estado.innerHTML = '<i class="bi bi-check-circle"></i> Completado'; estado.className = 'font-medium text-emerald-700'; }
         }
         function correr(cola) {
-            ejecutando = true; pintar();
+            ejecutando = true; cancelado = false; pintar();
             var activos = 0, cortado = false;
             function terminoUno(r) {
                 activos--;
@@ -261,11 +265,12 @@ ob_start();
                 bombear();
             }
             function bombear() {
-                if (cortado) { if (activos === 0) { ejecutando = false; pintar(); } return; }
+                if (cortado || cancelado) { if (activos === 0) { ejecutando = false; pintar(); } return; }
                 if (!cola.length) { if (activos === 0) { ejecutando = false; persistir(); pintar(); } return; }
-                while (!cortado && cola.length && activos < concurrencia()) {
+                while (!cortado && !cancelado && cola.length && activos < concurrencia()) {
                     var i = cola.shift(); activos++;
                     var ctrl = new AbortController();
+                    ctrls.push(ctrl);
                     var to = setTimeout(function () { ctrl.abort(); }, 180000);
                     fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
                         .then(function (r) { clearTimeout(to); return r.json(); })
@@ -276,6 +281,15 @@ ob_start();
             bombear();
         }
         function continuar() { if (!ejecutando && pendientes().length) correr(pendientes()); }
+        function cancelar() {
+            if (!ejecutando) return;
+            if (!confirm('¿Seguro que quieres cancelar el proceso? Se detendrá el despliegue; las tiendas ya hechas se conservan y podrás Continuar con las pendientes.')) return;
+            cancelado = true;
+            ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
+            ctrls = [];
+            estado.innerHTML = '<i class="bi bi-stop-circle"></i> Cancelado';
+            estado.className = 'font-medium text-red-700';
+        }
         function reintentar() {
             var f = fallidos();
             if (!f.length || ejecutando) return;
@@ -303,6 +317,7 @@ ob_start();
         rPrev.addEventListener('click', function () { if (rPag > 1) { rPag--; renderLista(); } });
         rNext.addEventListener('click', function () { rPag++; renderLista(); });
         fBtns.forEach(function (bt) { bt.addEventListener('click', function () { fEstado = bt.getAttribute('data-f'); rPag = 1; renderLista(); pintar(); }); });
+        btnCancelar.addEventListener('click', cancelar);
         btnCont.addEventListener('click', continuar);
         btnReint.addEventListener('click', reintentar);
         btnExport.addEventListener('click', exportar);
