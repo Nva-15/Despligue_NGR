@@ -77,7 +77,55 @@ function despliegue_ps_remoto(string $ip, string $usuario, string $pass, array $
         return ['ok' => false, 'salida' => 'Acción no válida.'];
     }
 
-    $script = $base . $cuerpo . $fin;
+    return despliegue_correr_ps($base . $cuerpo . $fin, $env, $timeout);
+}
+
+function despliegue_ps_winrm(string $ip, string $usuario, string $pass, int $timeout = 120): array
+{
+    if (despliegue_powershell_bin() === null) {
+        return ['ok' => false, 'salida' => 'PowerShell no está disponible en este servidor. Ejecute el portal en el servidor Windows.'];
+    }
+    if (trim($ip) === '') {
+        return ['ok' => false, 'salida' => 'La tienda no tiene IP configurada.'];
+    }
+    if (trim($usuario) === '' || $pass === '') {
+        return ['ok' => false, 'salida' => 'Faltan el usuario o la clave de administrador en los accesos globales.'];
+    }
+
+    $remoto = 'powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-PSRemoting -Force; '
+        . 'New-ItemProperty -Path HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System -Name LocalAccountTokenFilterPolicy -PropertyType DWord -Value 1 -Force; '
+        . 'Set-NetFirewallRule -Name WINRM-HTTP-In-TCP-PUBLIC -RemoteAddress Any -ErrorAction SilentlyContinue"';
+
+    $script = "\$ErrorActionPreference='Stop'\n"
+        . "try {\n"
+        . "  \$sec = ConvertTo-SecureString \$env:DEPLOY_PWD -AsPlainText -Force\n"
+        . "  \$cred = New-Object System.Management.Automation.PSCredential(\$env:DEPLOY_USER, \$sec)\n"
+        . "  \$opt = New-CimSessionOption -Protocol Dcom\n"
+        . "  \$cs = New-CimSession -ComputerName \$env:DEPLOY_HOST -Credential \$cred -SessionOption \$opt -ErrorAction Stop\n"
+        . "  \$r = Invoke-CimMethod -CimSession \$cs -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=\$env:DEPLOY_CMD} -ErrorAction Stop\n"
+        . "  Remove-CimSession \$cs\n"
+        . "  if (\$r.ReturnValue -eq 0) { Write-Output ('WinRM habilitado en ' + \$env:DEPLOY_HOST + ' (proceso remoto iniciado).') } else { Write-Output ('ERROR: Win32_Process devolvio codigo ' + \$r.ReturnValue) }\n"
+        . "} catch { Write-Output ('ERROR: ' + \$_.Exception.Message); exit 1 }\n";
+
+    $env = [
+        'DEPLOY_PWD' => $pass,
+        'DEPLOY_USER' => despliegue_cuenta($usuario),
+        'DEPLOY_HOST' => $ip,
+        'DEPLOY_CMD' => $remoto,
+        'SystemRoot' => getenv('SystemRoot') ?: 'C:\\Windows',
+        'PATH' => getenv('PATH') ?: '',
+    ];
+
+    return despliegue_correr_ps($script, $env, $timeout);
+}
+
+function despliegue_correr_ps(string $script, array $env, int $timeout = 90): array
+{
+    $bin = despliegue_powershell_bin();
+    if ($bin === null) {
+        return ['ok' => false, 'salida' => 'PowerShell no está disponible en este servidor.'];
+    }
+
     $runner = tempnam(sys_get_temp_dir(), 'ngrps_');
     if ($runner === false) {
         return ['ok' => false, 'salida' => 'No se pudo crear el script temporal.'];
@@ -205,12 +253,15 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
     if ($accion === 'copiar') {
         $acc = ['tipo' => 'copiar', 'origen' => $job['origen'], 'destino' => $job['destino']];
         $detalle = 'Copiar ' . basename((string) $job['origen']) . ' → ' . $job['destino'];
+    } elseif ($accion === 'winrm') {
+        $acc = ['tipo' => 'winrm'];
+        $detalle = 'Habilitar WinRM (WMI/DCOM)';
     } else {
         $acc = ['tipo' => 'script', 'archivo' => $job['origen'], 'ext' => $job['ext']];
         $detalle = 'Ejecutar script .' . $job['ext'];
     }
 
-    $cuenta = $job['cuenta'];
+    $cuenta = $accion === 'winrm' ? 'admin' : $job['cuenta'];
     $intentos = $cuenta === 'auto' ? ['admin', 'caja'] : [$cuenta];
     $r = ['ok' => false, 'salida' => 'No hay usuario/clave en los accesos globales.'];
     $usada = null;
@@ -222,7 +273,9 @@ function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?arr
             continue;
         }
         $usada = $cta;
-        $r = despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
+        $r = $accion === 'winrm'
+            ? despliegue_ps_winrm((string) $t['ip'], (string) $usuario, (string) $pass)
+            : despliegue_ps_remoto((string) $t['ip'], (string) $usuario, (string) $pass, $acc);
         if ($r['ok']) {
             break;
         }

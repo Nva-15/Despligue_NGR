@@ -210,3 +210,79 @@ function xlsx_leer(string $ruta, int $maxFilas = 100000): array
 
     return ['ok' => true, 'error' => null, 'filas' => $filas];
 }
+
+function xlsx_col_letra(int $i): string
+{
+    $s = '';
+    $i++;
+    while ($i > 0) {
+        $r = ($i - 1) % 26;
+        $s = chr(65 + $r) . $s;
+        $i = intdiv($i - 1, 26);
+    }
+
+    return $s;
+}
+
+function xlsx_escribir_tabla(array $encabezados, array $filas): string
+{
+    $filasXml = [];
+    $fila = function (array $valores, int $nro): string {
+        $celdas = '';
+        foreach (array_values($valores) as $c => $v) {
+            $ref = xlsx_col_letra($c) . $nro;
+            $texto = htmlspecialchars((string) $v, ENT_QUOTES | ENT_XML1, 'UTF-8');
+            $celdas .= '<c r="' . $ref . '" t="inlineStr"><is><t xml:space="preserve">' . $texto . '</t></is></c>';
+        }
+
+        return '<row r="' . $nro . '">' . $celdas . '</row>';
+    };
+
+    $n = 1;
+    $filasXml[] = $fila($encabezados, $n++);
+    foreach ($filas as $f) {
+        $filasXml[] = $fila((array) $f, $n++);
+    }
+
+    $sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        . implode('', $filasXml)
+        . '</sheetData></worksheet>';
+
+    $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        . '<Default Extension="xml" ContentType="application/xml"/>'
+        . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        . '</Types>';
+
+    $rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        . '</Relationships>';
+
+    $workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        . '<sheets><sheet name="Informe" sheetId="1" r:id="rId1"/></sheets></workbook>';
+
+    $workbookRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        . '</Relationships>';
+
+    $tmp = tempnam(sys_get_temp_dir(), 'ngrxlsx_');
+    $zip = new ZipArchive();
+    $zip->open($tmp, ZipArchive::OVERWRITE);
+    $zip->addFromString('[Content_Types].xml', $contentTypes);
+    $zip->addFromString('_rels/.rels', $rels);
+    $zip->addFromString('xl/workbook.xml', $workbook);
+    $zip->addFromString('xl/_rels/workbook.xml.rels', $workbookRels);
+    $zip->addFromString('xl/worksheets/sheet1.xml', $sheet);
+    $zip->close();
+
+    $bytes = (string) file_get_contents($tmp);
+    @unlink($tmp);
+
+    return $bytes;
+}

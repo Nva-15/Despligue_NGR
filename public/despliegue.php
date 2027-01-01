@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'La sesión expiró, intente nuevamente.';
     } else {
         $ids = array_values(array_filter(array_map('intval', (array) ($_POST['tiendas'] ?? []))));
-        $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql'], true) ? $_POST['accion'] : '';
+        $accion = in_array($_POST['accion'] ?? '', ['copiar', 'script', 'sql', 'winrm'], true) ? $_POST['accion'] : '';
         $cuenta = in_array($_POST['cuenta'] ?? 'auto', ['auto', 'admin', 'caja'], true) ? $_POST['cuenta'] : 'auto';
         $usuarioSesion = auth_usuario();
 
@@ -135,7 +135,7 @@ ob_start();
             </label>
             <span class="flex-1"></span>
             <button type="button" id="btnReintentar" class="btn-secondary btn-sm hidden"><i class="bi bi-arrow-clockwise"></i> Reintentar errores (<span id="nErr2">0</span>)</button>
-            <button type="button" id="btnExportar" class="btn-secondary btn-sm"><i class="bi bi-download"></i> Exportar informe (CSV)</button>
+            <button type="button" id="btnExportar" class="btn-secondary btn-sm"><i class="bi bi-file-earmark-excel"></i> Exportar informe (Excel)</button>
         </div>
         <div id="pLista" class="space-y-3"></div>
         <div id="rPagi" class="hidden items-center justify-between gap-2 text-sm">
@@ -255,15 +255,19 @@ ob_start();
             persistir(); renderLista(); pintar();
             correr(f.slice());
         }
-        function celdaCsv(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
         function exportar() {
-            var filas = [['Tienda', 'IP', 'Estado', 'Mensaje']];
-            ordenados().forEach(function (r) { filas.push([r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()]); });
-            var csv = filas.map(function (f) { return f.map(celdaCsv).join(','); }).join('\r\n');
-            var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
-            var url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href = url; a.download = 'despliegue_informe.csv'; document.body.appendChild(a); a.click();
-            document.body.removeChild(a); URL.revokeObjectURL(url);
+            var arr = ordenados();
+            if (!arr.length) return;
+            var filas = arr.map(function (r) { return [r.tienda, r.ip || '', r.ok ? 'OK' : 'Error', (r.salida || r.mensaje || '').replace(/\s+/g, ' ').trim()]; });
+            var fd = new FormData();
+            fd.append('csrf', csrf);
+            fd.append('datos', JSON.stringify({ encabezados: ['Tienda', 'IP', 'Estado', 'Mensaje'], filas: filas }));
+            var o = btnExport.innerHTML; btnExport.disabled = true; btnExport.innerHTML = '<i class="bi bi-hourglass-split"></i> Generando…';
+            fetch('despliegue-informe.php', { method: 'POST', body: fd }).then(function (r) { return r.blob(); }).then(function (blob) {
+                var url = URL.createObjectURL(blob), a = document.createElement('a');
+                a.href = url; a.download = 'despliegue_informe.xlsx'; document.body.appendChild(a); a.click();
+                document.body.removeChild(a); URL.revokeObjectURL(url);
+            }).catch(function () { alert('No se pudo generar el informe.'); }).then(function () { btnExport.disabled = false; btnExport.innerHTML = o; });
         }
 
         rPrev.addEventListener('click', function () { if (rPag > 1) { rPag--; renderLista(); } });
@@ -387,10 +391,11 @@ ob_start();
 
                 <div>
                     <label class="label">¿Qué deseas hacer?</label>
-                    <div class="grid gap-2 sm:grid-cols-3">
+                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="copiar" class="accent-vino-700" checked> <i class="bi bi-files"></i> Copiar archivo</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="script" class="accent-vino-700"> <i class="bi bi-terminal"></i> Script .ps1/.bat</label>
                         <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="sql" class="accent-vino-700"> <i class="bi bi-database"></i> Consulta SQL</label>
+                        <label class="acc-opt flex cursor-pointer items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm"><input type="radio" name="accion" value="winrm" class="accent-vino-700"> <i class="bi bi-pc-display"></i> Preparar WinRM</label>
                     </div>
                 </div>
 
@@ -431,6 +436,11 @@ ob_start();
                     </div>
                 </div>
 
+                <div data-panel="winrm" class="hidden space-y-3">
+                    <div class="alert-info"><i class="bi bi-info-circle"></i><span>Habilita PowerShell Remoting (WinRM) en las tiendas seleccionadas <b>de forma remota</b>, usando la cuenta administrador de los accesos globales por WMI/DCOM (no requiere que WinRM ya esté activo). Necesario solo una vez por equipo, antes de copiar archivos o correr scripts.</span></div>
+                    <div class="alert-warning"><i class="bi bi-exclamation-triangle"></i><span>El servidor debe poder alcanzar el puerto 135 (WMI/DCOM) de cada tienda y tener bien configurada la clave de administrador. Después de prepararlas, recuerda confiar en sus IPs en el servidor (TrustedHosts).</span></div>
+                </div>
+
                 <div class="flex justify-end">
                     <button type="submit" class="btn-primary" id="btnEjecutar"><i class="bi bi-play-fill"></i> Ejecutar</button>
                 </div>
@@ -462,9 +472,10 @@ ob_start();
                     </select>
                 <?php endif; ?>
             </div>
-            <div class="flex items-center gap-3 border-b border-stone-100 px-4 py-2 text-sm">
-                <label class="flex items-center gap-2"><input type="checkbox" id="chkTodas" class="h-4 w-4 accent-vino-700"> Seleccionar todas</label>
-                <span class="text-stone-400">·</span>
+            <div class="flex flex-wrap items-center gap-2 border-b border-stone-100 px-3 py-2 text-sm">
+                <button type="button" id="btnMarcar" class="btn-secondary btn-sm"><i class="bi bi-check2-square"></i> Marcar filtradas</button>
+                <button type="button" id="btnQuitar" class="btn-secondary btn-sm"><i class="bi bi-square"></i> Quitar filtradas</button>
+                <span class="flex-1"></span>
                 <span class="text-stone-500"><span id="conteoSel">0</span> sel. de <span id="conteoVis"><?= count($tiendas) ?></span></span>
             </div>
             <div id="listaTiendas" class="min-h-[10rem] space-y-1 p-3">
@@ -547,7 +558,7 @@ ob_start();
             return { lab: lab, cb: lab.querySelector('.chk-tienda'), texto: lab.textContent.toLowerCase(), sistema: (lab.getAttribute('data-sistema') || '').toLowerCase() };
         }).filter(function (r) { return r.cb; });
         var seleccionables = registros.filter(function (r) { return !r.cb.disabled; });
-        var todas = document.getElementById('chkTodas');
+        var btnMarcar = document.getElementById('btnMarcar'), btnQuitar = document.getElementById('btnQuitar');
         var conteo = document.getElementById('conteoSel');
         var visc = document.getElementById('conteoVis');
         var busca = document.getElementById('buscaTienda');
@@ -563,10 +574,6 @@ ob_start();
         }
         function filtradosSel() { return filtrados().filter(function (r) { return !r.cb.disabled; }); }
         function actualizar() { conteo.textContent = seleccionables.filter(function (r) { return r.cb.checked; }).length; }
-        function sincronizarTodas() {
-            var fs = filtradosSel();
-            todas.checked = fs.length > 0 && fs.every(function (r) { return r.cb.checked; });
-        }
         function render() {
             var fil = filtrados();
             var paginas = Math.max(1, Math.ceil(fil.length / tam));
@@ -581,10 +588,10 @@ ob_start();
             if (pgTotal) pgTotal.textContent = paginas;
             if (pgPrev) pgPrev.disabled = pagina <= 1;
             if (pgNext) pgNext.disabled = pagina >= paginas;
-            sincronizarTodas();
         }
-        todas.addEventListener('change', function () { filtradosSel().forEach(function (r) { r.cb.checked = todas.checked; }); actualizar(); });
-        seleccionables.forEach(function (r) { r.cb.addEventListener('change', function () { actualizar(); sincronizarTodas(); }); });
+        if (btnMarcar) btnMarcar.addEventListener('click', function () { filtradosSel().forEach(function (r) { r.cb.checked = true; }); actualizar(); });
+        if (btnQuitar) btnQuitar.addEventListener('click', function () { filtradosSel().forEach(function (r) { r.cb.checked = false; }); actualizar(); });
+        seleccionables.forEach(function (r) { r.cb.addEventListener('change', actualizar); });
         if (busca) busca.addEventListener('input', function () { q = busca.value.trim().toLowerCase(); pagina = 1; render(); });
         if (filtroSistema) filtroSistema.addEventListener('change', function () { sis = filtroSistema.value.toLowerCase(); pagina = 1; render(); });
         if (pgPrev) pgPrev.addEventListener('click', function () { if (pagina > 1) { pagina--; render(); } });
@@ -592,7 +599,7 @@ ob_start();
         actualizar();
         render();
 
-        var paneles = { copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]') };
+        var paneles = { copiar: document.querySelector('[data-panel=copiar]'), script: document.querySelector('[data-panel=script]'), sql: document.querySelector('[data-panel=sql]'), winrm: document.querySelector('[data-panel=winrm]') };
         function pintar() {
             var v = document.querySelector('input[name=accion]:checked').value;
             Object.keys(paneles).forEach(function (k) { paneles[k].classList.toggle('hidden', k !== v); });
@@ -604,7 +611,8 @@ ob_start();
             var n = seleccionables.filter(function (r) { return r.cb.checked; }).length;
             if (n === 0) { e.preventDefault(); alert('Selecciona al menos una tienda.'); return; }
             var v = document.querySelector('input[name=accion]:checked').value;
-            if (!confirm('Vas a ejecutar "' + v + '" en ' + n + ' tienda(s). ¿Continuar?')) { e.preventDefault(); }
+            var nombres = { copiar: 'Copiar archivo', script: 'Script .ps1/.bat', sql: 'Consulta SQL', winrm: 'Preparar WinRM' };
+            if (!confirm('Vas a ejecutar "' + (nombres[v] || v) + '" en ' + n + ' tienda(s). ¿Continuar?')) { e.preventDefault(); }
         });
     })();
 </script>
