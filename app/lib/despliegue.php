@@ -230,9 +230,35 @@ function despliegue_sql(array $cred, string $ipFallback, string $sql, int $limit
     }
 }
 
+function despliegue_alcanzable(string $ip, int $puerto, float $timeout = 6.0): bool
+{
+    $ip = trim($ip);
+    if ($ip === '' || $puerto <= 0) {
+        return false;
+    }
+    $errno = 0;
+    $errstr = '';
+    $con = @fsockopen($ip, $puerto, $errno, $errstr, $timeout);
+    if ($con) {
+        fclose($con);
+        return true;
+    }
+    return false;
+}
+
 function despliegue_ejecutar_una(PDO $db, array $t, array $job, array $gdb, ?array $usuarioSesion): array
 {
     $accion = $job['tipo'];
+
+    $puertoChk = $accion === 'sql'
+        ? ((int) ($gdb['db_puerto'] ?? 0) ?: 3306)
+        : ($accion === 'winrm' ? 135 : 5985);
+    if (!despliegue_alcanzable((string) $t['ip'], $puertoChk)) {
+        $msg = 'Sin conexión: el equipo no responde en ' . ($t['ip'] ?: 's/IP') . ':' . $puertoChk . ' (¿apagado, sin red o puerto cerrado?).';
+        despliegue_registrar($db, $usuarioSesion, $t, $accion, null, 'Chequeo de conexión', false, $msg);
+
+        return ['tienda' => $t['nombre'], 'ip' => (string) $t['ip'], 'ok' => false, 'mensaje' => 'Sin conexión', 'salida' => $msg];
+    }
 
     if ($accion === 'sql') {
         $sql = (string) $job['sql'];
