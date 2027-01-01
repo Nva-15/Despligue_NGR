@@ -42,15 +42,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'cancela
     redirigir('despliegue.php' . ($filtroMarca ? '?marca=' . $filtroMarca : ''));
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'cancelar_ejec') {
+    if (csrf_validar($_POST['csrf'] ?? null)) {
+        if (programacion_cancelar_ejecucion($db, (int) ($_POST['job_id'] ?? 0))) {
+            flash('Ejecución cancelada.', 'success');
+        } else {
+            flash('La ejecución ya había terminado.', 'warning');
+        }
+    }
+    redirigir('despliegue.php?panel=1');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'reintentar_job') {
     if (csrf_validar($_POST['csrf'] ?? null)) {
         $nuevo = programacion_reintentar($db, (int) ($_POST['job_id'] ?? 0));
         if ($nuevo) {
-            programacion_lanzar_worker($nuevo);
-            flash('Reintento lanzado en segundo plano para las tiendas con error.', 'success');
-        } else {
-            flash('No hay tiendas con error para reintentar.', 'warning');
+            $db->prepare("UPDATE despliegue_programacion SET estado = 'en_proceso', iniciado_en = NOW() WHERE id = ?")->execute([$nuevo]);
+            redirigir('despliegue.php?ejec=' . $nuevo);
         }
+        flash('No hay tiendas con error para reintentar.', 'warning');
     }
     redirigir('despliegue.php?panel=1');
 }
@@ -181,9 +191,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'usuario_id' => $usuarioSesion['id'] ?? null,
                     'usuario_nombre' => $usuarioSesion['nombre'] ?? ($usuarioSesion['usuario'] ?? null),
                 ]);
-                programacion_lanzar_worker($jid);
-                flash('Despliegue lanzado en segundo plano. Puedes lanzar otra marca a la par.', 'success');
-                redirigir('despliegue.php?panel=1');
+                $db->prepare("UPDATE despliegue_programacion SET estado = 'en_proceso', iniciado_en = NOW() WHERE id = ?")->execute([$jid]);
+                redirigir('despliegue.php?ejec=' . $jid);
             }
 
             if (!$error && $cuando === 'ahora') {
@@ -209,8 +218,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $panel = isset($_GET['panel']);
-$proceso = isset($_GET['proceso']) && !empty($_SESSION['deploy_job']);
-$job = $_SESSION['deploy_job'] ?? null;
+$ejecId = isset($_GET['ejec']) ? (int) $_GET['ejec'] : 0;
+$job = null;
+$jobId = 0;
+$hechosPrevios = [];
+$ejecProg = null;
+if ($ejecId > 0) {
+    $ejecProg = programacion_obtener($db, $ejecId);
+    if ($ejecProg) {
+        $job = programacion_a_job($ejecProg);
+        $jobId = $ejecId;
+        foreach (programacion_item_listar($db, $ejecId) as $it) {
+            $hechosPrevios[] = [
+                'i' => (int) $it['idx'],
+                'tienda' => (string) $it['tienda'],
+                'ip' => (string) $it['ip'],
+                'ok' => (int) $it['ok'] === 1,
+                'mensaje' => (string) $it['mensaje'],
+                'salida' => (string) $it['salida'],
+            ];
+        }
+    }
+}
+if ($job === null && isset($_GET['proceso']) && !empty($_SESSION['deploy_job'])) {
+    $job = $_SESSION['deploy_job'];
+}
+$proceso = $job !== null;
 $log = despliegue_log_listar($db, 40);
 $programaciones = programacion_listar($db);
 $panelJobs = programacion_panel_listar($db);
@@ -283,9 +316,13 @@ ob_start();
         h += '<span class="shrink-0 text-emerald-600">' + j.ok + ' ok</span>';
         h += '<span class="shrink-0 ' + (j.err > 0 ? 'text-red-600' : 'text-stone-400') + '">' + j.err + ' error</span>';
         h += '</div>';
-        h += '<div class="mt-2 flex items-center gap-2">';
+        h += '<div class="mt-2 flex flex-wrap items-center gap-2">';
+        h += '<a href="despliegue.php?ejec=' + j.id + '" class="btn btn-primary btn-sm"><i class="bi bi-box-arrow-up-right"></i> ' + (activo ? 'Abrir y continuar' : 'Ver ejecución') + '</a>';
         h += '<button type="button" class="btn btn-secondary btn-sm" data-det="' + j.id + '"><i class="bi bi-list-ul"></i> Ver detalle</button>';
-        if (j.tiene_errores) {
+        if (activo) {
+            h += '<form method="post" class="inline"><input type="hidden" name="csrf" value="' + esc(CSRF) + '"><input type="hidden" name="form" value="cancelar_ejec"><input type="hidden" name="job_id" value="' + j.id + '"><button class="btn btn-secondary btn-sm text-red-700"><i class="bi bi-stop-circle"></i> Cancelar</button></form>';
+        }
+        if (j.tiene_errores && !activo) {
             h += '<form method="post" class="inline"><input type="hidden" name="csrf" value="' + esc(CSRF) + '"><input type="hidden" name="form" value="reintentar_job"><input type="hidden" name="job_id" value="' + j.id + '"><button class="btn btn-secondary btn-sm"><i class="bi bi-arrow-clockwise"></i> Reintentar errores</button></form>';
         }
         h += '</div>';
@@ -399,6 +436,10 @@ ob_start();
 <script>
     (function () {
         var total = <?= $total ?>, csrf = <?= json_encode(csrf_token()) ?>, clave = 'ngr_deploy_' + <?= json_encode($job['token']) ?>;
+        var jobId = <?= (int) $jobId ?>;
+        var jobEstado = <?= json_encode($ejecProg['estado'] ?? '') ?>;
+        var hechosPrevios = <?= json_encode($hechosPrevios, JSON_UNESCAPED_UNICODE) ?>;
+        function runURL(extra) { return 'despliegue-run.php?' + extra + '&csrf=' + encodeURIComponent(csrf) + (jobId ? ('&job=' + jobId) : ''); }
         var tiendasJob = <?= json_encode($jobInfo, JSON_UNESCAPED_UNICODE) ?>;
         var jobTipo = <?= json_encode($job['tipo']) ?>;
         var jobModo = <?= json_encode($job['modo'] ?? 'winrm') ?>;
@@ -585,7 +626,7 @@ ob_start();
             if (!peekEnabled || !enProceso[i] || res[i]) return;
             var pc = new AbortController();
             var pto = setTimeout(function () { pc.abort(); }, 20000);
-            fetch('despliegue-peek.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: pc.signal })
+            fetch('despliegue-peek.php?i=' + i + '&csrf=' + encodeURIComponent(csrf) + (jobId ? ('&job=' + jobId) : ''), { signal: pc.signal })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     clearTimeout(pto);
@@ -657,7 +698,7 @@ ob_start();
                         var ctrl = new AbortController();
                         ctrls.push(ctrl);
                         var to = setTimeout(function () { ctrl.abort(); }, timeoutMs);
-                        fetch('despliegue-run.php?i=' + i + '&csrf=' + encodeURIComponent(csrf), { signal: ctrl.signal })
+                        fetch(runURL('i=' + i), { signal: ctrl.signal })
                             .then(function (r) { clearTimeout(to); return r.text().then(function (t) { return { status: r.status, text: t }; }); })
                             .then(function (o) {
                                 delete enProceso[i];
@@ -712,8 +753,10 @@ ob_start();
             if (!confirm('¿Seguro que quieres cancelar el proceso? Se detendrá el despliegue; las tiendas ya hechas se conservan y podrás Continuar con las pendientes.')) return;
             if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
             cancelado = true;
+            jobEstado = 'cancelado';
             ctrls.forEach(function (c) { try { c.abort(); } catch (e) {} });
             ctrls = [];
+            if (jobId) { try { fetch(runURL('cancelar=1'), { keepalive: true }); } catch (e) {} }
             estado.innerHTML = '<i class="bi bi-stop-circle"></i> Cancelado';
             estado.className = 'font-medium text-red-700';
         }
@@ -768,15 +811,19 @@ ob_start();
         btnReint.addEventListener('click', reintentar);
         btnExport.addEventListener('click', exportar);
         document.getElementById('btnVolver').addEventListener('click', function () {
-            try { if (navigator.sendBeacon) navigator.sendBeacon('despliegue-run.php?fin=1&csrf=' + encodeURIComponent(csrf)); } catch (e) {}
+            try { if (navigator.sendBeacon) navigator.sendBeacon(runURL('fin=1')); } catch (e) {}
         });
 
-        var guardado = null;
-        try { guardado = JSON.parse(sessionStorage.getItem(clave)); } catch (e) {}
-        if (guardado && guardado.res) { guardado.res.forEach(function (r) { res[r.i] = r; }); }
+        if (jobId) {
+            hechosPrevios.forEach(function (r) { res[r.i] = r; });
+        } else {
+            var guardado = null;
+            try { guardado = JSON.parse(sessionStorage.getItem(clave)); } catch (e) {}
+            if (guardado && guardado.res) { guardado.res.forEach(function (r) { res[r.i] = r; }); }
+        }
         renderLista(); pintar();
         var pend = pendientes();
-        if (pend.length) { correr(pend); }
+        if (pend.length && jobEstado !== 'cancelado' && jobEstado !== 'hecho' && jobEstado !== 'error') { correr(pend); }
     })();
 </script>
 <?php else: ?>

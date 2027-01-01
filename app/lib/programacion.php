@@ -36,25 +36,6 @@ function programacion_crear(PDO $db, array $d): int
     return (int) $db->lastInsertId();
 }
 
-function programacion_lanzar_worker(int $id): void
-{
-    $php = PHP_BINARY ?: 'php';
-    $worker = dirname(__DIR__) . '/cli/despliegue_worker.php';
-
-    if (stripos(PHP_OS, 'WIN') === 0) {
-        $cmd = 'start "" /B ' . escapeshellarg($php) . ' ' . escapeshellarg($worker) . ' ' . (int) $id;
-        $p = @popen('cmd /c ' . $cmd, 'r');
-        if (is_resource($p)) {
-            pclose($p);
-        }
-
-        return;
-    }
-
-    $cmd = escapeshellarg($php) . ' ' . escapeshellarg($worker) . ' ' . (int) $id . ' > /dev/null 2>&1 &';
-    @exec($cmd);
-}
-
 function programacion_panel_listar(PDO $db, int $limite = 40): array
 {
     $stmt = $db->prepare(
@@ -147,19 +128,14 @@ function programacion_pendientes_vencidas(PDO $db): array
     return $stmt->fetchAll();
 }
 
-function programacion_ejecutar(PDO $db, array $prog, array $gdb): void
+function programacion_a_job(array $prog): array
 {
-    $tomar = $db->prepare("UPDATE despliegue_programacion SET estado = 'en_proceso', iniciado_en = NOW() WHERE id = ? AND estado = 'pendiente'");
-    $tomar->execute([$prog['id']]);
-    if ($tomar->rowCount() === 0) {
-        return;
-    }
-
     $ids = json_decode((string) $prog['tiendas_ids'], true);
-    $ids = is_array($ids) ? $ids : [];
+    $ids = is_array($ids) ? array_values(array_map('intval', $ids)) : [];
 
-    $job = [
+    return [
         'token' => 'prog' . $prog['id'],
+        'prog_id' => (int) $prog['id'],
         'tipo' => $prog['accion'],
         'cuenta' => $prog['cuenta'] ?: 'auto',
         'origen' => $prog['origen'],
@@ -170,48 +146,104 @@ function programacion_ejecutar(PDO $db, array $prog, array $gdb): void
         'forzar' => (int) $prog['forzar'],
         'ids' => $ids,
     ];
-    $usuario = ['id' => $prog['usuario_id'], 'nombre' => $prog['usuario_nombre']];
+}
 
-    $ok = 0;
-    $err = 0;
-    $errIds = [];
-    $detalle = [];
-    $avance = $db->prepare('UPDATE despliegue_programacion SET procesadas = ?, ok_count = ?, err_count = ?, detalle = ? WHERE id = ?');
+function programacion_item_guardar(PDO $db, int $progId, int $idx, array $d): void
+{
+    $stmt = $db->prepare(
+        'REPLACE INTO despliegue_tarea_item (prog_id, idx, tienda_id, tienda, ip, ok, mensaje, salida)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $limpiar = static fn (string $s): string => function_exists('mb_scrub') ? mb_scrub($s, 'UTF-8') : (string) @iconv('UTF-8', 'UTF-8//IGNORE', $s);
+    $stmt->execute([
+        $progId,
+        $idx,
+        $d['tienda_id'] ?? null,
+        mb_substr((string) ($d['tienda'] ?? ''), 0, 160),
+        mb_substr((string) ($d['ip'] ?? ''), 0, 60),
+        !empty($d['ok']) ? 1 : 0,
+        mb_substr($limpiar((string) ($d['mensaje'] ?? '')), 0, 255),
+        $limpiar((string) ($d['salida'] ?? '')),
+    ]);
+}
+
+function programacion_item_listar(PDO $db, int $progId): array
+{
+    $stmt = $db->prepare('SELECT idx, tienda_id, tienda, ip, ok, mensaje, salida FROM despliegue_tarea_item WHERE prog_id = ? ORDER BY idx ASC');
+    $stmt->execute([$progId]);
+
+    return $stmt->fetchAll();
+}
+
+function programacion_recalcular(PDO $db, int $progId, int $total): array
+{
+    $stmt = $db->prepare('SELECT COUNT(*) proc, SUM(ok = 1) ok, SUM(ok = 0) err FROM despliegue_tarea_item WHERE prog_id = ?');
+    $stmt->execute([$progId]);
+    $c = $stmt->fetch() ?: ['proc' => 0, 'ok' => 0, 'err' => 0];
+    $proc = (int) $c['proc'];
+    $ok = (int) $c['ok'];
+    $err = (int) $c['err'];
+
+    $errIdsStmt = $db->prepare('SELECT tienda_id FROM despliegue_tarea_item WHERE prog_id = ? AND ok = 0 AND tienda_id IS NOT NULL');
+    $errIdsStmt->execute([$progId]);
+    $errIds = array_values(array_map('intval', $errIdsStmt->fetchAll(PDO::FETCH_COLUMN)));
+
+    $completo = $total > 0 && $proc >= $total;
+    $estado = $completo ? ($err === 0 ? 'hecho' : ($ok === 0 ? 'error' : 'hecho')) : 'en_proceso';
+    $resumen = $completo ? "Completado · $ok correctas · $err con error" : "En curso · $proc/$total";
+
+    if ($completo) {
+        $db->prepare('UPDATE despliegue_programacion SET procesadas = ?, ok_count = ?, err_count = ?, err_ids = ?, estado = ?, resumen = ?, terminado_en = NOW() WHERE id = ? AND estado NOT IN (?, ?)')
+            ->execute([$proc, $ok, $err, json_encode($errIds), $estado, $resumen, $progId, 'cancelado', 'hecho']);
+    } else {
+        $db->prepare("UPDATE despliegue_programacion SET procesadas = ?, ok_count = ?, err_count = ?, err_ids = ?, resumen = ? WHERE id = ? AND estado = 'en_proceso'")
+            ->execute([$proc, $ok, $err, json_encode($errIds), $resumen, $progId]);
+    }
+
+    return ['procesadas' => $proc, 'ok' => $ok, 'err' => $err, 'estado' => $estado, 'completo' => $completo];
+}
+
+function programacion_cancelar_ejecucion(PDO $db, int $progId): bool
+{
+    $stmt = $db->prepare("UPDATE despliegue_programacion SET estado = 'cancelado', terminado_en = NOW() WHERE id = ? AND estado IN ('pendiente', 'en_proceso')");
+    $stmt->execute([$progId]);
+
+    return $stmt->rowCount() > 0;
+}
+
+function programacion_ejecutar(PDO $db, array $prog, array $gdb): void
+{
+    $tomar = $db->prepare("UPDATE despliegue_programacion SET estado = 'en_proceso', iniciado_en = NOW() WHERE id = ? AND estado = 'pendiente'");
+    $tomar->execute([$prog['id']]);
+    if ($tomar->rowCount() === 0) {
+        return;
+    }
+
+    $job = programacion_a_job($prog);
+    $ids = $job['ids'];
+    $total = count($ids);
+    $usuario = ['id' => $prog['usuario_id'], 'nombre' => $prog['usuario_nombre']];
 
     foreach ($ids as $indice => $id) {
         $t = tienda_obtener($db, (int) $id);
         if (!$t) {
-            $err++;
-            $errIds[] = (int) $id;
-            $detalle[] = ['id' => (int) $id, 'tienda' => 'Tienda #' . (int) $id, 'ip' => '', 'ok' => false, 'mensaje' => 'La tienda ya no existe.', 'salida' => ''];
-            $avance->execute([$indice + 1, $ok, $err, json_encode($detalle, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $prog['id']]);
-            continue;
-        }
-        $r = despliegue_ejecutar_una($db, $t, $job, $gdb, $usuario);
-        $bien = !empty($r['ok']);
-        if ($bien) {
-            $ok++;
+            programacion_item_guardar($db, (int) $prog['id'], (int) $indice, ['tienda_id' => (int) $id, 'tienda' => 'Tienda #' . (int) $id, 'ip' => '', 'ok' => false, 'mensaje' => 'La tienda ya no existe.']);
         } else {
-            $err++;
-            $errIds[] = (int) $id;
+            $r = despliegue_ejecutar_una($db, $t, $job, $gdb, $usuario);
+            programacion_item_guardar($db, (int) $prog['id'], (int) $indice, [
+                'tienda_id' => (int) $id,
+                'tienda' => (string) ($t['codigo'] ? $t['codigo'] . ' - ' . $t['nombre'] : $t['nombre']),
+                'ip' => (string) ($t['ip'] ?? ''),
+                'ok' => !empty($r['ok']),
+                'mensaje' => (string) ($r['mensaje'] ?? (!empty($r['ok']) ? 'OK' : 'Error')),
+                'salida' => (string) ($r['salida'] ?? ''),
+            ]);
         }
-        $detalle[] = [
-            'id' => (int) $id,
-            'tienda' => (string) ($t['codigo'] ? $t['codigo'] . ' - ' . $t['nombre'] : $t['nombre']),
-            'ip' => (string) ($t['ip'] ?? ''),
-            'ok' => $bien,
-            'mensaje' => (string) ($r['mensaje'] ?? ($bien ? 'OK' : 'Error')),
-            'salida' => (string) ($r['salida'] ?? ''),
-        ];
-        $avance->execute([$indice + 1, $ok, $err, json_encode($detalle, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $prog['id']]);
+        programacion_recalcular($db, (int) $prog['id'], $total);
     }
 
-    $estado = $err === 0 ? 'hecho' : ($ok === 0 ? 'error' : 'hecho');
-    $resumen = "Completado · $ok correctas · $err con error";
-    $db->prepare('UPDATE despliegue_programacion SET estado = ?, ok_count = ?, err_count = ?, err_ids = ?, resumen = ?, terminado_en = NOW() WHERE id = ?')
-        ->execute([$estado, $ok, $err, json_encode(array_values($errIds)), $resumen, $prog['id']]);
-
-    if ($err === 0 && !empty($prog['origen']) && is_file($prog['origen'])) {
+    $fin = programacion_recalcular($db, (int) $prog['id'], $total);
+    if ($fin['err'] === 0 && !empty($prog['origen']) && is_file($prog['origen'])) {
         @unlink($prog['origen']);
     }
 }

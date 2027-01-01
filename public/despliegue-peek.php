@@ -16,7 +16,13 @@ if (!csrf_validar($_GET['csrf'] ?? null)) {
     $responder('');
 }
 
-$job = $_SESSION['deploy_job'] ?? null;
+$jobId = (int) ($_GET['job'] ?? 0);
+if ($jobId > 0) {
+    $prog = programacion_obtener($db, $jobId);
+    $job = $prog ? programacion_a_job($prog) : null;
+} else {
+    $job = $_SESSION['deploy_job'] ?? null;
+}
 if (!$job || !in_array($job['tipo'] ?? '', ['pixelpos', 'servicios'], true) || ($job['modo'] ?? 'winrm') !== 'winrm') {
     $responder('');
 }

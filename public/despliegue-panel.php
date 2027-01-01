@@ -19,13 +19,18 @@ if ($detalleId > 0) {
     if (!$prog) {
         panel_responder(['ok' => false, 'error' => 'no existe']);
     }
-    $detalle = json_decode((string) ($prog['detalle'] ?? ''), true);
+    $detalle = array_map(static fn (array $it): array => [
+        'tienda' => (string) $it['tienda'],
+        'ip' => (string) $it['ip'],
+        'ok' => (int) $it['ok'] === 1,
+        'mensaje' => (string) $it['mensaje'],
+    ], programacion_item_listar($db, $detalleId));
     panel_responder([
         'ok' => true,
         'id' => (int) $prog['id'],
         'accion' => $prog['accion'],
         'estado' => $prog['estado'],
-        'detalle' => is_array($detalle) ? $detalle : [],
+        'detalle' => $detalle,
     ]);
 }
 
