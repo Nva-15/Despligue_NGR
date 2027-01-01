@@ -81,17 +81,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!$t) {
                         continue;
                     }
-                    $cred = credenciales_descifradas(credenciales_obtener($db, $tid), $config['cripto_clave']);
 
                     if ($accion === 'sql') {
                         $sql = trim($_POST['sql_texto']);
                         $efectiva = [
-                            'db_motor' => $cred['db_motor'] ?: $gdb['db_motor'],
-                            'db_host' => $cred['db_host'] ?: $t['ip'],
-                            'db_puerto' => $cred['db_puerto'] ?: $gdb['db_puerto'],
-                            'db_nombre' => $cred['db_nombre'] ?: $gdb['db_nombre'],
-                            'db_usuario' => $cred['db_usuario'] ?: $gdb['db_usuario'],
-                            'db_clave' => $cred['db_clave'] ?: $gdb['db_clave'],
+                            'db_motor' => $gdb['db_motor'],
+                            'db_host' => $t['ip'],
+                            'db_puerto' => $gdb['db_puerto'],
+                            'db_nombre' => $gdb['db_nombre'],
+                            'db_usuario' => $gdb['db_usuario'],
+                            'db_clave' => $gdb['db_clave'],
                         ];
                         $r = despliegue_sql($efectiva, (string) $t['ip'], $sql);
                         $resultados[] = ['tienda' => $t['nombre'], 'ip' => $t['ip'], 'ok' => $r['ok'], 'sql' => $r, 'salida' => $r['mensaje']];
@@ -108,16 +107,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     $intentos = $cuenta === 'auto' ? ['admin', 'caja'] : [$cuenta];
-                    $r = ['ok' => false, 'salida' => 'La tienda no tiene usuario/clave configurados.'];
+                    $r = ['ok' => false, 'salida' => 'No hay usuario/clave en los accesos globales.'];
                     $cuentaUsada = null;
 
                     foreach ($intentos as $cta) {
                         if ($cta === 'caja') {
-                            $usuario = ($cred['usuario_caja'] ?? '') ?: $gdb['caja_usuario'];
-                            $pass = ($cred['clave_caja'] ?? '') ?: $gdb['caja_clave'];
+                            $usuario = $gdb['caja_usuario'];
+                            $pass = $gdb['caja_clave'];
                         } else {
-                            $usuario = ($cred['usuario_admin'] ?? '') ?: $gdb['admin_usuario'];
-                            $pass = ($cred['clave_admin'] ?? '') ?: $gdb['admin_clave'];
+                            $usuario = $gdb['admin_usuario'];
+                            $pass = $gdb['admin_clave'];
                         }
                         if (trim((string) $usuario) === '' || (string) $pass === '') {
                             continue;
