@@ -349,6 +349,55 @@ ob_start();
             if (p.resultado) h += '<div class="px-3 py-1.5 text-xs text-stone-600"><i class="bi bi-check2-circle"></i> ' + esc(p.resultado) + '</div>';
             return h;
         }
+        function parsePixelpos(txt) {
+            if (!txt) return null;
+            var pasos = [
+                ['Preparar paquete', /^=*\s*INICIO|^ZIP:|^Descomprimid|^Origen a copiar/i],
+                ['Cerrar aplicaciones', /^-+\s*Cerrando aplicaciones/i],
+                ['Soltar compartido', /^-+\s*Soltando el compartido/i],
+                ['Detener servicios', /^-+\s*Deteniendo servicios/i],
+                ['Respaldo previo', /^-+\s*Respaldo previo|^Respaldo listo/i],
+                ['Copiar componentes', /^-+\s*Copiando componentes|^robocopy codigo/i],
+                ['Reabrir aplicaciones', /^-+\s*Reabriendo aplicaciones|^\[reabrir/i],
+                ['Iniciar servicios', /^-+\s*Iniciando servicios/i]
+            ];
+            var maxIdx = -1, resultado = '', visto = false;
+            txt.split(/\r?\n/).forEach(function (ln) {
+                var b = ln.replace(/^\s*\[[0-9:\-\/ ]+\]\s*/, '');
+                var mr = b.match(/^RESULTADO:\s*(.+)$/i);
+                if (mr) { resultado = mr[1].trim().replace(/\.$/, ''); visto = true; return; }
+                for (var k = pasos.length - 1; k >= 0; k--) {
+                    if (pasos[k][1].test(b)) { if (k > maxIdx) maxIdx = k; visto = true; break; }
+                }
+            });
+            if (!visto) return null;
+            var hecho = !!resultado;
+            var est = pasos.map(function (p, idx) {
+                var e = hecho || idx < maxIdx ? 'ok' : (idx === maxIdx ? 'activo' : 'pendiente');
+                return { nombre: p[0], estado: e };
+            });
+            return { pasos: est, resultado: resultado };
+        }
+        function tablaPasos(p) {
+            var badge = {
+                pendiente: ['En cola', 'bg-stone-100 text-stone-600'],
+                activo: ['En curso…', 'bg-sky-100 text-sky-700'],
+                ok: ['Hecho', 'bg-emerald-100 text-emerald-700']
+            };
+            var h = '<div class="table-wrap max-h-80 overflow-auto"><table class="table text-xs w-full"><thead><tr><th class="text-left">Paso</th><th class="text-left">Estado</th></tr></thead><tbody>';
+            p.pasos.forEach(function (s, idx) {
+                var b = badge[s.estado];
+                h += '<tr><td class="whitespace-nowrap text-stone-700"><span class="text-stone-400 mr-1">' + (idx + 1) + '.</span>' + esc(s.nombre) + '</td><td><span class="inline-flex rounded px-2 py-0.5 ' + b[1] + '">' + b[0] + '</span></td></tr>';
+            });
+            h += '</tbody></table></div>';
+            if (p.resultado) h += '<div class="px-3 py-1.5 text-xs text-stone-600"><i class="bi bi-check2-circle"></i> ' + esc(p.resultado) + '</div>';
+            return h;
+        }
+        function tablaSeguimiento(txt) {
+            if (jobTipo === 'servicios') { var p = parseServicios(txt); return p ? tablaServicios(p) : null; }
+            if (jobTipo === 'pixelpos') { var q = parsePixelpos(txt); return q ? tablaPasos(q) : null; }
+            return null;
+        }
         function detalleLog(txt) {
             return '<details class="border-t border-stone-100"><summary class="cursor-pointer px-3 py-1.5 text-xs text-stone-500 hover:text-stone-700">Ver log completo</summary><pre class="max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-600">' + esc(txt) + '</pre></details>';
         }
@@ -362,9 +411,9 @@ ob_start();
                 r.filas.forEach(function (f) { html += '<tr>'; r.columnas.forEach(function (c) { html += '<td class="whitespace-nowrap">' + esc(f[c]) + '</td>'; }); html += '</tr>'; });
                 html += '</tbody></table></div><div class="px-3 py-1.5 text-xs text-stone-500">' + esc(r.mensaje) + '</div>';
             } else {
-                var ps = jobTipo === 'servicios' ? parseServicios(r.salida) : null;
-                if (ps) {
-                    html += tablaServicios(ps) + detalleLog(r.salida || r.mensaje);
+                var tabla = tablaSeguimiento(r.salida);
+                if (tabla) {
+                    html += tabla + detalleLog(r.salida || r.mensaje);
                 } else {
                     html += '<pre class="max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(r.salida || r.mensaje) + '</pre>';
                 }
@@ -378,9 +427,9 @@ ob_start();
         function tarjetaProceso(i) {
             var t = tiendasJob[i] || {};
             var live = peekLive[i];
-            var psLive = (jobTipo === 'servicios' && live) ? parseServicios(live) : null;
-            var cuerpo = psLive
-                ? tablaServicios(psLive)
+            var tablaLive = live ? tablaSeguimiento(live) : null;
+            var cuerpo = tablaLive
+                ? tablaLive
                 : (live
                     ? '<pre class="preLive max-h-72 overflow-auto whitespace-pre-wrap break-all px-3 py-2 text-xs text-stone-700">' + esc(live) + '</pre>'
                     : '<div class="px-3 py-2 text-xs text-stone-500">Conectando al equipo, espera la respuesta…</div>');
