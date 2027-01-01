@@ -57,8 +57,9 @@ Log '==================== INICIO ===================='
 Log ("Equipo: {0} | Cuenta: {1}" -f $env:COMPUTERNAME, [Security.Principal.WindowsIdentity]::GetCurrent().Name)
 
 $Presentes = @()
+$Omitidos = @()
 foreach ($n in $Servicios) {
-    if (Get-Service -Name $n -ErrorAction SilentlyContinue) { $Presentes += $n } else { Log "[$n] no existe (se omite)." }
+    if (Get-Service -Name $n -ErrorAction SilentlyContinue) { $Presentes += $n } else { $Omitidos += $n; Log "[$n] no existe (se omite)." }
 }
 if ($Presentes.Count -eq 0) { Log 'RESULTADO: ninguno de los servicios existe en este equipo.'; exit 2 }
 
@@ -70,13 +71,22 @@ foreach ($n in $Presentes) { if (-not (Iniciar $n)) { $Errores++ } }
 
 Start-Sleep -Seconds 4
 Log '---------- Verificacion ----------'
-$Fallos = 0
+$Reiniciados = @()
+$Fallaron = @()
 foreach ($n in $Presentes) {
     $svc = New-Object System.ServiceProcess.ServiceController($n)
-    if ($svc.Status -eq 'Running') { Log "[$n] OK - en ejecucion" } else { Log "[$n] FALLO - $($svc.Status)"; $Fallos++ }
+    if ($svc.Status -eq 'Running') { $Reiniciados += $n; Log "[$n] OK - en ejecucion" } else { $Fallaron += $n; Log "[$n] FALLO - $($svc.Status)" }
 }
 
+$txtRe = if ($Reiniciados.Count) { $Reiniciados -join ', ' } else { '(ninguno)' }
+$txtOm = if ($Omitidos.Count) { $Omitidos -join ', ' } else { '(ninguno)' }
+$txtFa = if ($Fallaron.Count) { $Fallaron -join ', ' } else { '(ninguno)' }
+Log ''
+Log ("RESUMEN | Reiniciados ({0}): {1}" -f $Reiniciados.Count, $txtRe)
+Log ("        | Omitidos, no instalados ({0}): {1}" -f $Omitidos.Count, $txtOm)
+Log ("        | Con falla ({0}): {1}" -f $Fallaron.Count, $txtFa)
 Log "Log: $LogFile"
-if ($Fallos -gt 0) { Log "RESULTADO: $Fallos servicio(s) no quedaron en ejecucion."; exit 1 }
-if ($Errores -gt 0) { Log "RESULTADO: servicios en ejecucion, con $Errores aviso(s)."; exit 0 }
-Log 'RESULTADO: todos los servicios reiniciados y en ejecucion.'; exit 0
+
+if ($Fallaron.Count -gt 0) { Log ("RESULTADO: {0} servicio(s) no quedaron en ejecucion: {1}." -f $Fallaron.Count, $txtFa); exit 1 }
+if ($Errores -gt 0) { Log ("RESULTADO: reiniciados con {0} aviso(s): {1}." -f $Errores, $txtRe); exit 0 }
+Log ("RESULTADO: reiniciados y en ejecucion: {0}." -f $txtRe); exit 0
